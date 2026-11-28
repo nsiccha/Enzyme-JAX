@@ -27945,6 +27945,65 @@ struct WhileScatterAccumulatorNoAdd final
   }
 };
 
+// Adding a dynamic_update_slice of zeros changes the other summand only inside
+// the window the update covers, so the add is a read-modify-write of that
+// window:
+//
+//   add(acc, dynamic_update_slice(<zero>, v, idx))
+//     -> dynamic_update_slice(acc,
+//            add(dynamic_slice(acc, idx, sizes = shape(v)), v), idx)
+//
+// The two forms agree exactly: dynamic_slice and dynamic_update_slice clamp a
+// start index to [0, dim - size] the same way for the same size, so the slice
+// reads the window the update would have written, and outside it acc + 0 = acc
+// (AddSimplify makes the same assumption about the sign of a zero).
+//
+// This is the shape in which reverse mode accumulates the adjoint of a
+// dynamic_slice into its operand's shadow. In a loop that reads one element per
+// iteration, the add is still a full-size one, so the gradient of a loop over N
+// elements costs O(N^2). After the rewrite an iteration touches only the
+// window, and XLA updates the loop-carried shadow in place. Outside a loop it
+// is never more work than the add it replaces. WhileScatterAccumulatorNoAdd
+// covers the special case of a zero-initialised carry with distinct, unclamped
+// indices, where even the read of the window can go; it is registered first.
+struct AddZeroDUSToDUS final
+    : CheckedOpRewritePattern<stablehlo::AddOp, AddZeroDUSToDUS> {
+  using CheckedOpRewritePattern::CheckedOpRewritePattern;
+
+  LogicalResult matchAndRewriteImpl(stablehlo::AddOp addOp,
+                                    PatternRewriter &rewriter) const {
+    auto resultTy = dyn_cast<RankedTensorType>(addOp.getType());
+    if (!resultTy || !resultTy.hasStaticShape())
+      return failure();
+
+    for (auto [acc, other] :
+         {std::make_pair(addOp.getLhs(), addOp.getRhs()),
+          std::make_pair(addOp.getRhs(), addOp.getLhs())}) {
+      auto dus = other.getDefiningOp<stablehlo::DynamicUpdateSliceOp>();
+      if (!dus || dus.getType() != resultTy || acc.getType() != resultTy ||
+          !enzyme::isZero(dus.getOperand()))
+        continue;
+
+      auto updateTy = dyn_cast<RankedTensorType>(dus.getUpdate().getType());
+      if (!updateTy || !updateTy.hasStaticShape())
+        continue;
+      // An update of the full shape leaves no window to restrict the add to.
+      if (updateTy.getShape() == resultTy.getShape())
+        continue;
+
+      SmallVector<Value> starts(dus.getStartIndices());
+      auto window = stablehlo::DynamicSliceOp::create(
+          rewriter, addOp.getLoc(), acc, starts, updateTy.getShape());
+      auto sum = stablehlo::AddOp::create(rewriter, addOp.getLoc(), window,
+                                          dus.getUpdate());
+      rewriter.replaceOpWithNewOp<stablehlo::DynamicUpdateSliceOp>(
+          addOp, acc, sum, starts);
+      return success();
+    }
+    return failure();
+  }
+};
+
 // A function argument or the iteration argument of an enclosing while (a
 // nested loop of a raised kernel starts its variables from the outer loop's),
 // possibly seen through the layout ops a raised kernel puts on an argument
@@ -46618,6 +46677,7 @@ struct EnzymeHLOOptPass
         GatherOfBroadcastIndexedDims,
         ReduceTransposeSimplify,
         WhileScatterAccumulatorNoAdd,
+        AddZeroDUSToDUS,
         BroadcastIotaSimplify,
         BroadcastIota,
         BroadcastCompare,

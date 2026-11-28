@@ -2049,6 +2049,11 @@ def ApplyWhileScatterAccumulatorNoAddPatterns : EnzymeHLOPatternOp<
   let patterns = ["WhileScatterAccumulatorNoAdd"];
 }
 
+def ApplyAddZeroDUSToDUSPatterns : EnzymeHLOPatternOp<
+    "add_zero_dus_to_dus"> {
+  let patterns = ["AddZeroDUSToDUS"];
+}
+
 def CompareIotaConstSimplifyPatterns : EnzymeHLOPatternOp<
   "compare_iota_const_simplify"
 > {
