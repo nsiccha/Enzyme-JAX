@@ -1,6 +1,7 @@
 load("@bazel_skylib//rules:common_settings.bzl", "bool_flag")
 load("@local_config_cuda//cuda:build_defs.bzl", "if_cuda")
 load("@local_config_rocm//rocm:build_defs.bzl", "if_rocm")
+load(":cuda_rdc_stubs.bzl", "cuda_rdc_registration_stubs")
 
 licenses(["notice"])
 
@@ -62,6 +63,16 @@ cc_library(
     }),
 )
 
+# cuFFT's static archive ships relocatable device code (its legacy callback kernels) whose
+# registration function only an nvcc device-link step would define. Nothing in this library
+# runs those kernels, so the function is defined empty. Its name differs per CUDA release
+# and architecture, so it is read from the archive that is linked. With shared CUDA
+# libraries, or a cuFFT archive without such code, the generated file defines nothing.
+cuda_rdc_registration_stubs(
+    name = "cufft_rdc_registration_stubs",
+    deps = if_cuda(["@local_config_cuda//cuda:cufft"]),
+)
+
 cc_library(
     name = "ReactantExtraLib",
     srcs = glob(
@@ -75,7 +86,7 @@ cc_library(
         # "@xla//xla:autotuning.pb.cc",
         # "@xla//xla:autotune_results.pb.cc",
         # "@xla//xla/service:buffer_assignment.pb.cc",
-    ],
+    ] + if_cuda([":cufft_rdc_registration_stubs"]),
     hdrs = glob([
         "*.h",
     ]),

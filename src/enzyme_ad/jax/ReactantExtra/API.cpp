@@ -1066,16 +1066,9 @@ REACTANT_ABI int32_t ReactantCudaDriverGetVersion() {
   return data;
 }
 
-#if CUDA_VERSION >= 13000
-// This stub satisfies the linker for cuFFT's RDC callback requirements
-// without requiring an nvcc device-link step.
-extern "C" {
-void __cudaRegisterLinkedBinary_28b8d6c6_20_separate_callback_cu_a85cd5ea_29231() {
-}
-void __cudaRegisterLinkedBinary_28b8d6c6_20_separate_callback_cu_4817d27c_3513083() {
-}
-}
-#endif
+// The registration functions that cuFFT's static archive needs for its relocatable
+// device code (without an nvcc device-link step) are generated at build time from the
+// archive that is linked: see :cufft_rdc_registration_stubs in BUILD.
 
 REACTANT_ABI int32_t ReactantHermeticCudaGetVersion() { return CUDA_VERSION; }
 
