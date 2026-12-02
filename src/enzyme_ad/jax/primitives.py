@@ -163,7 +163,7 @@ def optimization_passes(
         False,  # raise_shlo_to_blas_lapack
         False,  # recognize_comms
         False,  # lower_comms
-        enable_structured_tensors_passes,  # enable_structured_tensors_detection_passes
+        enable_structured_tensors_detection_passes,  # enable_structured_tensors_detection_passes
         enable_structured_tensors_passes,  # enable_structured_tensors_passes
         enable_scatter_gather_optimization_passes,  # enable_scatter_gather_optimization_passes
         enable_slice_to_batch_passes,  # enable_slice_to_batch_passes
@@ -207,7 +207,7 @@ def full_optimization_pass_pipeline(**kwargs):
         or kwargs.get("reshape_propagate", "up") == "up"
     ):
         propagate_down_passes = optimization_passes(
-            **kwargs, transpose_propagate="down", reshape_propagate="down"
+            **dict(kwargs, transpose_propagate="down", reshape_propagate="down")
         )
 
     return ",".join(
