@@ -131,6 +131,12 @@ py_test(
 )
 
 py_test(
+    name = "test_hlo_import_errors",
+    srcs = ["test_hlo_import_errors.py"],
+    deps = TEST_DEPS,
+)
+
+py_test(
     name = "llama",
     timeout = "eternal",
     srcs = [

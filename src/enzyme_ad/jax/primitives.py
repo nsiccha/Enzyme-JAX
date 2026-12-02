@@ -315,8 +315,8 @@ def _parse_imported_hlo(source):
             _, lowered = enzyme_call.run_pass_pipeline(
                 [], source, _HLO_ENZYME_BEFORE + "," + _HLO_ENZYME_AFTER
             )
-        except ValueError:
-            raise error from None
+        except ValueError as lowering_error:
+            raise lowering_error from error
         return ir.Module.parse(lowered)
 
 
