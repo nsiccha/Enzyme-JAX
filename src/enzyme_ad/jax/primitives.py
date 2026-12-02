@@ -475,6 +475,13 @@ def lower(fn, vals, parameters=None, kwargs={}):
             return fn.lower(*vals)
 
 
+def _jax_jit_options(jit_options):
+    """Copy JAX options without Enzyme's diagnostic-only settings."""
+    options = dict(jit_options)
+    options.pop("print_mlir", None)
+    return options
+
+
 def _enzyme_aug_abstract_eval(
     *args_flat: jax.core.ShapedArray,
     source,
@@ -494,10 +501,8 @@ def _enzyme_aug_abstract_eval(
 
     if lang == LANG_MHLO:
         in_tree, _, _, mfunc, jit_options = source
-        if "print_mlir" in jit_options:
-            del jit_options["print_mlir"]
+        jit_options = _jax_jit_options(jit_options)
         avals_in, avals_inkw = jax.tree_util.tree_unflatten(in_tree, args_flat)
-        jit_options = dict(jit_options)
         lowered_func = lower(jax.jit(mfunc, **jit_options), avals_in, kwargs=avals_inkw)
         mhlo = lowered_func.compiler_ir(dialect="stablehlo")
         source = mhlo.operation.get_asm(enable_debug_info=True)
@@ -897,10 +902,8 @@ def _enzyme_fwd_lowering(
 
     if lang == LANG_MHLO:
         in_tree, _, _, mfunc, jit_options = source
-        if "print_mlir" in jit_options:
-            del jit_options["print_mlir"]
+        jit_options = _jax_jit_options(jit_options)
         avals_in, avals_inkw = jax.tree_util.tree_unflatten(in_tree, ctx.avals_in[::2])
-        jit_options = dict(jit_options)
         lowered_func = lower(jax.jit(mfunc, **jit_options), avals_in, kwargs=avals_inkw)
         mhlo = lowered_func.compiler_ir(dialect="stablehlo")
         source = mhlo.operation.get_asm(enable_debug_info=True)
@@ -971,10 +974,8 @@ def _enzyme_aug_lowering(
 
     if lang == LANG_MHLO:
         in_tree, _, _, mfunc, jit_options = source
-        if "print_mlir" in jit_options:
-            del jit_options["print_mlir"]
+        jit_options = _jax_jit_options(jit_options)
         avals_in, avals_inkw = jax.tree_util.tree_unflatten(in_tree, ctx.avals_in)
-        jit_options = dict(jit_options)
         lowered_func = lower(jax.jit(mfunc, **jit_options), avals_in, kwargs=avals_inkw)
         mhlo = lowered_func.compiler_ir(dialect="stablehlo")
         source = mhlo.operation.get_asm(enable_debug_info=True)
@@ -1047,10 +1048,8 @@ def _enzyme_rev_lowering(
     kept = None
     if lang == LANG_MHLO:
         in_tree, _, _, mfunc, jit_options = source
-        if "print_mlir" in jit_options:
-            del jit_options["print_mlir"]
+        jit_options = _jax_jit_options(jit_options)
         avals_in, avals_inkw = jax.tree_util.tree_unflatten(in_tree, ctx.avals_out)
-        jit_options = dict(jit_options)
         lowered_func = lower(jax.jit(mfunc, **jit_options), avals_in, kwargs=avals_inkw)
         mhlo = lowered_func.compiler_ir(dialect="stablehlo")
         source = mhlo.operation.get_asm(enable_debug_info=True)
@@ -1618,9 +1617,7 @@ def export(outfile, func, *args, argv=(), jit_options={}):
 def enzyme_jax_ir(
     argv=(), pipeline_options=DefaultJaXPipeline, jit_options={}, inner_jit=True
 ):
-    jit_options2 = {k: v for (k, v) in jit_options.items()}
-    if "print_mlir" in jit_options2:
-        del jit_options2["print_mlir"]
+    jit_options2 = _jax_jit_options(jit_options)
     jit_options2["inline"] = True
 
     def decorator(func: Callable[..., Any]) -> Callable[..., Any]:
