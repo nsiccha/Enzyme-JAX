@@ -482,6 +482,18 @@ def _jax_jit_options(jit_options):
     return options
 
 
+def _lower_native_ad_source(source, flat_avals):
+    """Trace a native AD source and return its StableHLO and retained inputs."""
+    in_tree, _, _, mfunc, jit_options = source
+    jit_options = _jax_jit_options(jit_options)
+    avals_in, avals_inkw = jax.tree_util.tree_unflatten(in_tree, flat_avals)
+    lowered_func = lower(jax.jit(mfunc, **jit_options), avals_in, kwargs=avals_inkw)
+    mhlo = lowered_func.compiler_ir(dialect="stablehlo")
+    source = mhlo.operation.get_asm(enable_debug_info=True)
+    kept = lowered_func.compile()._executable._kept_var_idx
+    return source, kept
+
+
 def _enzyme_aug_abstract_eval(
     *args_flat: jax.core.ShapedArray,
     source,
@@ -500,13 +512,7 @@ def _enzyme_aug_abstract_eval(
     in_shapes = [absmaketup(a) for a in in_shapes]
 
     if lang == LANG_MHLO:
-        in_tree, _, _, mfunc, jit_options = source
-        jit_options = _jax_jit_options(jit_options)
-        avals_in, avals_inkw = jax.tree_util.tree_unflatten(in_tree, args_flat)
-        lowered_func = lower(jax.jit(mfunc, **jit_options), avals_in, kwargs=avals_inkw)
-        mhlo = lowered_func.compiler_ir(dialect="stablehlo")
-        source = mhlo.operation.get_asm(enable_debug_info=True)
-        kept = lowered_func.compile()._executable._kept_var_idx
+        source, kept = _lower_native_ad_source(source, args_flat)
         in_shapes = [shape for (i, shape) in enumerate(in_shapes) if i in kept]
 
     argv = argv + ("-resource-dir", resource_dir()) + cflags()
@@ -901,13 +907,7 @@ def _enzyme_fwd_lowering(
     in_args = (*args_flat,)
 
     if lang == LANG_MHLO:
-        in_tree, _, _, mfunc, jit_options = source
-        jit_options = _jax_jit_options(jit_options)
-        avals_in, avals_inkw = jax.tree_util.tree_unflatten(in_tree, ctx.avals_in[::2])
-        lowered_func = lower(jax.jit(mfunc, **jit_options), avals_in, kwargs=avals_inkw)
-        mhlo = lowered_func.compiler_ir(dialect="stablehlo")
-        source = mhlo.operation.get_asm(enable_debug_info=True)
-        kept = lowered_func.compile()._executable._kept_var_idx
+        source, kept = _lower_native_ad_source(source, ctx.avals_in[::2])
         in_args = tuple(arg for (i, arg) in enumerate(in_args) if i // 2 in kept)
         in_shapes = [shape for (i, shape) in enumerate(in_shapes) if i in kept]
 
@@ -973,13 +973,7 @@ def _enzyme_aug_lowering(
     in_args = (*args_flat,)
 
     if lang == LANG_MHLO:
-        in_tree, _, _, mfunc, jit_options = source
-        jit_options = _jax_jit_options(jit_options)
-        avals_in, avals_inkw = jax.tree_util.tree_unflatten(in_tree, ctx.avals_in)
-        lowered_func = lower(jax.jit(mfunc, **jit_options), avals_in, kwargs=avals_inkw)
-        mhlo = lowered_func.compiler_ir(dialect="stablehlo")
-        source = mhlo.operation.get_asm(enable_debug_info=True)
-        kept = lowered_func.compile()._executable._kept_var_idx
+        source, kept = _lower_native_ad_source(source, ctx.avals_in)
         in_args = tuple(arg for (i, arg) in enumerate(in_args) if i in kept)
         in_shapes = [shape for (i, shape) in enumerate(in_shapes) if i in kept]
 
@@ -1047,13 +1041,7 @@ def _enzyme_rev_lowering(
 
     kept = None
     if lang == LANG_MHLO:
-        in_tree, _, _, mfunc, jit_options = source
-        jit_options = _jax_jit_options(jit_options)
-        avals_in, avals_inkw = jax.tree_util.tree_unflatten(in_tree, ctx.avals_out)
-        lowered_func = lower(jax.jit(mfunc, **jit_options), avals_in, kwargs=avals_inkw)
-        mhlo = lowered_func.compiler_ir(dialect="stablehlo")
-        source = mhlo.operation.get_asm(enable_debug_info=True)
-        kept = lowered_func.compile()._executable._kept_var_idx
+        source, kept = _lower_native_ad_source(source, ctx.avals_out)
         # in_args = tuple(arg for (i, arg) in enumerate(in_args) if i in kept)
         in_shapes = [shape for (i, shape) in enumerate(in_shapes) if i in kept]
         rev_return_types = tuple(
