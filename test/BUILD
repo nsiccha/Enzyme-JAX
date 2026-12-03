@@ -137,6 +137,12 @@ py_test(
 )
 
 py_test(
+    name = "test_hlo_dialect_detection",
+    srcs = ["test_hlo_dialect_detection.py"],
+    deps = TEST_DEPS,
+)
+
+py_test(
     name = "test_jit_options",
     srcs = ["test_jit_options.py"],
     deps = TEST_DEPS,

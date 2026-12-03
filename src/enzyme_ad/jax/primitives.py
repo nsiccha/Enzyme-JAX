@@ -320,14 +320,6 @@ def _parse_imported_hlo(source):
         return ir.Module.parse(lowered)
 
 
-def _walk(op):
-    yield op
-    for region in op.regions:
-        for block in region.blocks:
-            for child in block.operations:
-                yield from _walk(child.operation)
-
-
 @lru_cache(maxsize=128)
 def _uses_enzyme_dialect(source):
     """Whether imported HLO contains an operation of Enzyme's dialect."""
@@ -340,7 +332,17 @@ def _uses_enzyme_dialect(source):
         except ir.MLIRError:
             # Only Enzyme's context parses its custom assembly.
             return True
-        return any(op.name.startswith("enzyme.") for op in _walk(module.operation))
+        found = False
+
+        def detect(op):
+            nonlocal found
+            if op.name.startswith("enzyme."):
+                found = True
+                return ir.WalkResult.INTERRUPT
+            return ir.WalkResult.ADVANCE
+
+        module.operation.walk(detect, ir.WalkOrder.PRE_ORDER)
+        return found
 
 
 def _with_enzyme_lowering(source, pipeline):
