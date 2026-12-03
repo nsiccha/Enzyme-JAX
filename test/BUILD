@@ -143,6 +143,12 @@ py_test(
 )
 
 py_test(
+    name = "test_call_shapes",
+    srcs = ["test_call_shapes.py"],
+    deps = TEST_DEPS,
+)
+
+py_test(
     name = "llama",
     timeout = "eternal",
     srcs = [

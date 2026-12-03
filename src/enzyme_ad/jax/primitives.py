@@ -1639,10 +1639,10 @@ def enzyme_jax_ir(
             # TODO in the future we should look at mlir to determine what actual values
             # we will need and do dead arg elim ourselves based on ir in advance
             def zero_like(arg):
-                if arg.dtype == jax.float0:
+                if getattr(arg, "dtype", None) == jax.float0:
                     return arg
                 else:
-                    return jnp.zeros(arg.shape, dtype=arg.dtype)
+                    return jnp.zeros_like(arg)
 
             avals_in, avals_kwin = jax.tree_util.tree_unflatten(
                 in_tree,
