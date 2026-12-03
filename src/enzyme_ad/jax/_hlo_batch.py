@@ -12,7 +12,6 @@ from ._hlo_linearize import (
     _extract,
     _referenced_functions,
     _tensor,
-    _walk,
 )
 from ._hlo_solve import is_solve_factor_cache, pure_function, pure_operation
 
@@ -28,10 +27,17 @@ def has_conditionals(source):
             for f in module.body.operations
             if ir.StringAttr(f.attributes["sym_name"]).value == "main"
         )
-        return any(
-            op.name in ("stablehlo.case", "stablehlo.if")
-            for op in _walk(entry.operation)
-        )
+        found = False
+
+        def detect(op):
+            nonlocal found
+            if op.name in ("stablehlo.case", "stablehlo.if"):
+                found = True
+                return ir.WalkResult.INTERRUPT
+            return ir.WalkResult.ADVANCE
+
+        entry.operation.walk(detect, ir.WalkOrder.PRE_ORDER)
+        return found
 
 
 # Unknown operations retain pointwise execution. In particular, batching an RNG
@@ -192,13 +198,17 @@ def _shared_batch(function, functions, mapped, size):
             ),
         )
         values = dict(zip(arguments, wrapper.add_entry_block().arguments))
+
+        def remap(child):
+            for index, operand in enumerate(child.operands):
+                if operand in values:
+                    child.operands[index] = values[operand]
+            return ir.WalkResult.ADVANCE
+
         with ir.InsertionPoint(wrapper.entry_block):
             for op in shared:
                 clone = op.operation.clone()
-                for child in _walk(clone):
-                    for index, operand in enumerate(child.operands):
-                        if operand in values:
-                            child.operands[index] = values[operand]
+                clone.walk(remap, ir.WalkOrder.PRE_ORDER)
                 values.update(zip(op.results, clone.results))
             operands = [values[v] for v in lane_inputs]
             for value in frontier:
@@ -304,9 +314,18 @@ def _batch_hlo(source, pipeline, size, post_pipeline, mapped):
         # The optimizer's loop range analysis does not preserve unsigned
         # comparisons or narrowing counter updates. Optimize tensor graphs
         # here; leave native scans and per-operation loop fallbacks intact.
-        if post_pipeline and not any(
-            op.name == "stablehlo.while" for op in _walk(function.operation)
-        ):
+        has_while = False
+
+        def detect_while(op):
+            nonlocal has_while
+            if op.name == "stablehlo.while":
+                has_while = True
+                return ir.WalkResult.INTERRUPT
+            return ir.WalkResult.ADVANCE
+
+        if post_pipeline:
+            function.operation.walk(detect_while, ir.WalkOrder.PRE_ORDER)
+        if post_pipeline and not has_while:
             name, result = enzyme_call.run_pass_pipeline(
                 [],
                 str(module),

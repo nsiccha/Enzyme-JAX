@@ -11,7 +11,7 @@ from jax.interpreters import mlir
 from jaxlib.mlir import ir
 from jaxlib.mlir.dialects import func
 
-from ._hlo_linearize import _pure, _tensor, _walk
+from ._hlo_linearize import _pure, _tensor
 
 _PREFIX = "__enzyme_linalg_solve_v1_"
 _LOGABSDET_PREFIX = "__enzyme_linalg_logabsdet_v1_"
@@ -355,14 +355,16 @@ def recognize_linalg(source):
             for f in module.body.operations
             if f.operation.name == "func.func"
         }
-        calls = [
-            op
-            for op in _walk(module.operation)
-            if op.name == "func.call"
-            and ir.FlatSymbolRefAttr(op.attributes["callee"]).value.startswith(
-                (_PREFIX, _LOGABSDET_PREFIX, _DET_PREFIX, _EIGH_PREFIX)
-            )
-        ]
+        calls = []
+
+        def collect(op):
+            if op.name == "func.call" and ir.FlatSymbolRefAttr(
+                op.attributes["callee"]
+            ).value.startswith((_PREFIX, _LOGABSDET_PREFIX, _DET_PREFIX, _EIGH_PREFIX)):
+                calls.append(op)
+            return ir.WalkResult.ADVANCE
+
+        module.operation.walk(collect, ir.WalkOrder.PRE_ORDER)
         for call in calls:
             name = ir.FlatSymbolRefAttr(call.attributes["callee"]).value
             logarithm = name.startswith(_LOGABSDET_PREFIX)

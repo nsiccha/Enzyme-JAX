@@ -28,7 +28,7 @@ from jaxlib import lapack
 from jax.sharding import NamedSharding, PartitionSpec
 
 from . import enzyme_call
-from ._hlo_linearize import _walk, linearize_hlo
+from ._hlo_linearize import linearize_hlo
 from ._hlo_batch import batch_hlo, has_conditionals
 from ._hlo_solve import is_solve_factor_cache, recognize_linalg
 
@@ -525,7 +525,17 @@ def _uses_enzyme_dialect(source):
         except ir.MLIRError:
             # Only Enzyme's context parses its custom assembly.
             return True
-        return any(op.name.startswith("enzyme.") for op in _walk(module.operation))
+        found = False
+
+        def detect(op):
+            nonlocal found
+            if op.name.startswith("enzyme."):
+                found = True
+                return ir.WalkResult.INTERRUPT
+            return ir.WalkResult.ADVANCE
+
+        module.operation.walk(detect, ir.WalkOrder.PRE_ORDER)
+        return found
 
 
 def _with_enzyme_lowering(source, pipeline, after=True):
@@ -1300,9 +1310,14 @@ def _lower_small_cpu_products(ctx, module):
     """Avoid native dot setup for bounded, static f32 CPU products."""
     if tuple(ctx.module_context.platforms) != ("cpu",):
         return
-    products = [
-        op for op in _walk(module.operation) if op.name == "stablehlo.dot_general"
-    ]
+    products = []
+
+    def collect(op):
+        if op.name == "stablehlo.dot_general":
+            products.append(op)
+        return ir.WalkResult.ADVANCE
+
+    module.operation.walk(collect, ir.WalkOrder.PRE_ORDER)
     for op in products:
         types = [ir.RankedTensorType(v.type) for v in (*op.operands, *op.results)]
         if (
@@ -1757,19 +1772,26 @@ def hlo_call(
     fn = "main"
     with jax_mlir.make_ir_context():
         nmod = _parse_imported_hlo(source)
-        if not passes and any(
-            (
+        has_cache = False
+
+        def detect_cache(op):
+            nonlocal has_cache
+            if (
                 op.name == "func.func"
                 and ir.StringAttr(op.attributes["sym_name"]).value.startswith(
                     _CACHED_PREFIX
                 )
-            )
-            or (
+            ) or (
                 op.name == "stablehlo.custom_call"
                 and ir.StringAttr(op.attributes["call_target_name"]).value == _FACTOR
-            )
-            for op in _walk(nmod.operation)
-        ):
+            ):
+                has_cache = True
+                return ir.WalkResult.INTERRUPT
+            return ir.WalkResult.ADVANCE
+
+        if not passes:
+            nmod.operation.walk(detect_cache, ir.WalkOrder.PRE_ORDER)
+        if has_cache:
             raise ValueError("internal solve caches require target lowering")
         _check_local_hlo(nmod)
         func = None
@@ -2362,9 +2384,11 @@ def primal_partial_eval_custom(saveable, unknowns, instantiated, equation):
     def call(program, arguments, results):
         program = program.replace(
             eqns=[
-                eqn.replace(primitive=_enzyme_remat_primal_p)
-                if eqn.primitive is _enzyme_primal_p
-                else eqn
+                (
+                    eqn.replace(primitive=_enzyme_remat_primal_p)
+                    if eqn.primitive is _enzyme_primal_p
+                    else eqn
+                )
                 for eqn in program.eqns
             ]
         )

@@ -74,6 +74,18 @@ py_test(
 )
 
 py_test(
+    name = "test_hlo_dialect_detection",
+    srcs = ["test_hlo_dialect_detection.py"],
+    deps = TEST_DEPS,
+)
+
+py_test(
+    name = "test_hlo_traversal",
+    srcs = ["test_hlo_traversal.py"],
+    deps = TEST_DEPS,
+)
+
+py_test(
     name = "test_det_composite",
     srcs = ["test_det_composite.py"],
     data = ["logabsdet_composite.mlir"],

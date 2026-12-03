@@ -9,23 +9,21 @@ from jaxlib.mlir.dialects import func
 from . import enzyme_call
 
 
-def _walk(op):
-    yield op
-    for region in op.regions:
-        for block in region.blocks:
-            for child in block.operations:
-                yield from _walk(child.operation)
-
-
 def _external_values(op):
     # Region operands also include values captured without an explicit operand.
     internal = set()
-    for child in _walk(op):
+    operands = set()
+
+    def collect(child):
+        operands.update(child.operands)
         internal.update(child.results)
         for region in child.regions:
             for block in region.blocks:
                 internal.update(block.arguments)
-    return {v for child in _walk(op) for v in child.operands} - internal
+        return ir.WalkResult.ADVANCE
+
+    op.walk(collect, ir.WalkOrder.PRE_ORDER)
+    return operands - internal
 
 
 def _pure(op, check=None):
@@ -50,23 +48,30 @@ def _tensor(ty):
 def _referenced_functions(function, functions):
     symbols = {}
     pending = [function.operation]
-    while pending:
-        for op in _walk(pending.pop()):
-            key = (
-                "callee"
-                if op.name == "func.call"
-                else "decomposition" if op.name == "stablehlo.composite" else None
-            )
-            if key is None:
-                continue
+    invalid_symbol = False
+
+    def collect(op):
+        nonlocal invalid_symbol
+        key = (
+            "callee"
+            if op.name == "func.call"
+            else "decomposition" if op.name == "stablehlo.composite" else None
+        )
+        if key is not None:
             name = ir.FlatSymbolRefAttr(op.attributes[key]).value
-            if name in symbols:
-                continue
-            target = functions.get(name)
-            if target is None or name == "main":
-                raise ValueError("extraction cannot retain symbol")
-            symbols[name] = target
-            pending.append(target.operation)
+            if name not in symbols:
+                target = functions.get(name)
+                if target is None or name == "main":
+                    invalid_symbol = True
+                    return ir.WalkResult.INTERRUPT
+                symbols[name] = target
+                pending.append(target.operation)
+        return ir.WalkResult.ADVANCE
+
+    while pending:
+        pending.pop().walk(collect, ir.WalkOrder.PRE_ORDER)
+        if invalid_symbol:
+            raise ValueError("extraction cannot retain symbol")
     return symbols
 
 
@@ -78,13 +83,17 @@ def _extract(arguments, operations, results, *, functions=(), name="main"):
         )
         block = function.add_entry_block()
         mapped = dict(zip(arguments, block.arguments))
+
+        def remap(child):
+            for index, operand in enumerate(child.operands):
+                if operand in mapped:
+                    child.operands[index] = mapped[operand]
+            return ir.WalkResult.ADVANCE
+
         with ir.InsertionPoint(block):
             for op in operations:
                 clone = op.operation.clone()
-                for child in _walk(clone):
-                    for index, operand in enumerate(child.operands):
-                        if operand in mapped:
-                            child.operands[index] = mapped[operand]
+                clone.walk(remap, ir.WalkOrder.PRE_ORDER)
                 mapped.update(zip(op.results, clone.results))
             func.ReturnOp([mapped[v] for v in results])
         for definition in functions:
