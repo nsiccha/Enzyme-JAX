@@ -134,10 +134,10 @@ LogicalResult unrollWhileOp(mlir::stablehlo::WhileOp op, RewriterBase &rewriter,
       return failure();
   }
 
-  // A checkpoint request must retain the primal loop before AD can build its
-  // bounded tape. After AD, unrolling a segment would undo that memory bound.
-  // Retained frontend loops also require control flow.
-  if (isOrContainsPreservedLoop(op))
+  // Unrolling a non-materializable loop (such as a checkpoint segment or
+  // strip-mined chunk loop) makes every iteration live at once, undoing the
+  // memory bound it was created to preserve.
+  if (isOrContainsNonMaterializableLoop(op))
     return failure();
 
   Block &condBlock = op.getCond().front();
