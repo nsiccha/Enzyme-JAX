@@ -28893,6 +28893,14 @@ struct ReorderElementwiseAndShapeOp final
     if (!llvm::hasSingleElement(definingOp->getResult(0).getUses()))
       return rewriter.notifyMatchFailure(op, "operation has more than one use");
 
+    // The rewrite moves the elementwise op to the shape op. When the shape op
+    // is defined outside the elementwise op's block, that would hoist the
+    // elementwise op out of a conditional branch or a loop body, so it would
+    // run when the branch is not taken or the loop runs zero times.
+    if (definingOp->getBlock() != op->getBlock())
+      return rewriter.notifyMatchFailure(
+          op, "shape op is defined outside the elementwise op's block");
+
     Value input = definingOp->getOperand(0);
     Value result = op->getResult(0);
     auto intermediateType = cast<ShapedType>(input.getType())
