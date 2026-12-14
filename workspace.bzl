@@ -88,7 +88,9 @@ echo " llvm::Error evalPrintOp(PrintOp& op, InterpreterValue operand) {" >> thir
     """
     # Backport of openxla/stablehlo#3051: chlo.zeta's lowering is accurate only
     # for q > 0, so zeta(x, q) for q < 0, and with it polygamma(n >= 1, x < 0),
-    # is wrong below about -8. Drop once XLA's StableHLO includes it.
+    # is wrong below about -8. Unlike the PR, oneMinusQFrac is ceil(q) - q, as
+    # 1 - qFrac is inaccurate for q close to 0 and makes zeta infinite there.
+    # Drop once XLA's StableHLO includes an equivalent fix.
 
 echo "" >> third_party/stablehlo/temporary.patch
 echo "diff --git a/stablehlo/transforms/ChloLegalizeToStablehlo.cpp b/stablehlo/transforms/ChloLegalizeToStablehlo.cpp" >> third_party/stablehlo/temporary.patch
@@ -127,7 +129,7 @@ echo "+  return SelectOp::create(" >> third_party/stablehlo/temporary.patch
 echo "       rewriter, loc," >> third_party/stablehlo/temporary.patch
 echo "       CompareOp::create(" >> third_party/stablehlo/temporary.patch
 echo "           rewriter, loc, absQNegPower," >> third_party/stablehlo/temporary.patch
-echo "@@ -1828,6 +1826,55 @@" >> third_party/stablehlo/temporary.patch
+echo "@@ -1828,6 +1826,58 @@" >> third_party/stablehlo/temporary.patch
 echo "                         getConstantLikeSmallestFiniteValue(rewriter, loc, acc))," >> third_party/stablehlo/temporary.patch
 echo "           ComparisonDirection::LT)," >> third_party/stablehlo/temporary.patch
 echo "       powerSum, accurateResult);" >> third_party/stablehlo/temporary.patch
@@ -170,8 +172,11 @@ echo "+  Value output = materializeZetaEulerMaclaurin(" >> third_party/stablehlo
 echo "+      rewriter, loc, x, SelectOp::create(rewriter, loc, qLtZero, qFrac, q));" >> third_party/stablehlo/temporary.patch
 echo "+  Value sign = SelectOp::create(rewriter, loc, xIsEven, oneLikeX," >> third_party/stablehlo/temporary.patch
 echo "+                                NegOp::create(rewriter, loc, oneLikeX));" >> third_party/stablehlo/temporary.patch
-echo "+  Value zetaOneMinusQFrac = materializeZetaEulerMaclaurin(" >> third_party/stablehlo/temporary.patch
-echo "+      rewriter, loc, x, SubtractOp::create(rewriter, loc, one, qFrac));" >> third_party/stablehlo/temporary.patch
+echo "+  // Equal to 1 - qFrac, but exact: qFrac is rounded if q is close to 0." >> third_party/stablehlo/temporary.patch
+echo "+  Value oneMinusQFrac =" >> third_party/stablehlo/temporary.patch
+echo "+      SubtractOp::create(rewriter, loc, CeilOp::create(rewriter, loc, q), q);" >> third_party/stablehlo/temporary.patch
+echo "+  Value zetaOneMinusQFrac =" >> third_party/stablehlo/temporary.patch
+echo "+      materializeZetaEulerMaclaurin(rewriter, loc, x, oneMinusQFrac);" >> third_party/stablehlo/temporary.patch
 echo "+  Value zetaOneMinusQ = materializeZetaEulerMaclaurin(" >> third_party/stablehlo/temporary.patch
 echo "+      rewriter, loc, x, SubtractOp::create(rewriter, loc, one, q));" >> third_party/stablehlo/temporary.patch
 echo "+  Value shifted = SubtractOp::create(" >> third_party/stablehlo/temporary.patch
@@ -183,7 +188,7 @@ echo "+  output = SelectOp::create(rewriter, loc, qLtZero, shifted, output);" >>
 echo " " >> third_party/stablehlo/temporary.patch
 echo "   // Function is not defined for x < 1." >> third_party/stablehlo/temporary.patch
 echo "   Value nan = getConstantLike(rewriter, loc," >> third_party/stablehlo/temporary.patch
-echo "@@ -1838,8 +1885,6 @@" >> third_party/stablehlo/temporary.patch
+echo "@@ -1838,8 +1888,6 @@" >> third_party/stablehlo/temporary.patch
 echo "       nan, output);" >> third_party/stablehlo/temporary.patch
 echo " " >> third_party/stablehlo/temporary.patch
 echo "   // For q <= 0, x must be an integer." >> third_party/stablehlo/temporary.patch
@@ -192,7 +197,7 @@ echo "-      CompareOp::create(rewriter, loc, q, zero, ComparisonDirection::LE);
 echo "   Value xNotInt =" >> third_party/stablehlo/temporary.patch
 echo "       CompareOp::create(rewriter, loc, x, FloorOp::create(rewriter, loc, x)," >> third_party/stablehlo/temporary.patch
 echo "                         ComparisonDirection::NE);" >> third_party/stablehlo/temporary.patch
-echo "@@ -1854,13 +1899,6 @@" >> third_party/stablehlo/temporary.patch
+echo "@@ -1854,13 +1902,6 @@" >> third_party/stablehlo/temporary.patch
 echo "       CompareOp::create(rewriter, loc, q, FloorOp::create(rewriter, loc, q)," >> third_party/stablehlo/temporary.patch
 echo "                         ComparisonDirection::EQ);" >> third_party/stablehlo/temporary.patch
 echo "   Value atPole = AndOp::create(rewriter, loc, qLeZero, qIsInt);" >> third_party/stablehlo/temporary.patch
