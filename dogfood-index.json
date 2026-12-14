@@ -3,14 +3,14 @@
   "line": {
     "repo": "nsiccha/Enzyme-JAX",
     "ref": "dogfood",
-    "sha": "af09ad6c6cdcd6a3d838692af0f2244c810a6c10"
+    "sha": "976efe4d924ae9ac6e8d97a2abc2459e909dfa64"
   },
   "upstream": {
     "repo": "EnzymeAD/Enzyme-JAX",
     "ref": "main",
-    "sha": "830d977dcfb8330b75e4114c8dd446d631d34fd6"
+    "sha": "0d0f49a5da4f77ef15b628632f527e52da63bcf3"
   },
-  "prepared_at": "2026-12-05T05:34:31+00:00",
+  "prepared_at": "2026-12-14T03:03:09+00:00",
   "problems": [
     {
       "id": "triangular-solve-ad",
@@ -79,7 +79,7 @@
         {
           "name": "Enzyme source",
           "repo": "nsiccha/Enzyme",
-          "sha": "09f4483f63f8a730e227e25040f425c9252bfbd5",
+          "sha": "501f7424c86a6f737f0415bba296b0fcf77a2b73",
           "why": "The opt-in Reactant stack selects this compiler revision."
         }
       ],
@@ -202,6 +202,24 @@
             "test/lit_tests/diffrules/stablehlo/triangular_solve.mlir"
           ],
           "native_build": "4b6f55d686670e5d263b10244d1645fcfaff39da5985f54cf5be2c52ced2d41f"
+        },
+        {
+          "base": "0d0f49a5da4f77ef15b628632f527e52da63bcf3",
+          "result": "passed",
+          "detail": "LLVM 24 CPU optimizer built from Enzyme-JAX 976efe4d924ae9ac6e8d97a2abc2459e909dfa64 and Enzyme 501f7424c86a6f737f0415bba296b0fcf77a2b73. The listed fixtures recorded PASS.",
+          "tests": [
+            "test/lit_tests/diffrules/stablehlo/triangular_solve-complex-adjoint.mlir",
+            "test/lit_tests/diffrules/stablehlo/triangular_solve-complex-left-lower.mlir",
+            "test/lit_tests/diffrules/stablehlo/triangular_solve-complex-left-upper.mlir",
+            "test/lit_tests/diffrules/stablehlo/triangular_solve-complex-right-lower.mlir",
+            "test/lit_tests/diffrules/stablehlo/triangular_solve-complex-right-upper.mlir",
+            "test/lit_tests/diffrules/stablehlo/triangular_solve-real-left-lower.mlir",
+            "test/lit_tests/diffrules/stablehlo/triangular_solve-real-left-upper.mlir",
+            "test/lit_tests/diffrules/stablehlo/triangular_solve-real-right-lower.mlir",
+            "test/lit_tests/diffrules/stablehlo/triangular_solve-real-right-upper.mlir",
+            "test/lit_tests/diffrules/stablehlo/triangular_solve.mlir"
+          ],
+          "native_build": "98d5692c0d91ccbf901dbaa317ed2769b21d4030ab9c2833d91b0fe35deaf927"
         }
       ]
     },
@@ -261,7 +279,7 @@
         {
           "name": "Enzyme source",
           "repo": "nsiccha/Enzyme",
-          "sha": "09f4483f63f8a730e227e25040f425c9252bfbd5",
+          "sha": "501f7424c86a6f737f0415bba296b0fcf77a2b73",
           "why": "The opt-in Reactant stack selects this compiler revision."
         }
       ],
@@ -336,6 +354,16 @@
             "test/lit_tests/diffrules/stablehlo/triangular_solve.mlir"
           ],
           "native_build": "4b6f55d686670e5d263b10244d1645fcfaff39da5985f54cf5be2c52ced2d41f"
+        },
+        {
+          "base": "0d0f49a5da4f77ef15b628632f527e52da63bcf3",
+          "result": "passed",
+          "detail": "LLVM 24 CPU optimizer built from Enzyme-JAX 976efe4d924ae9ac6e8d97a2abc2459e909dfa64 and Enzyme 501f7424c86a6f737f0415bba296b0fcf77a2b73. The listed fixtures recorded PASS.",
+          "tests": [
+            "test/lit_tests/diffrules/stablehlo/cholesky.mlir",
+            "test/lit_tests/diffrules/stablehlo/triangular_solve.mlir"
+          ],
+          "native_build": "98d5692c0d91ccbf901dbaa317ed2769b21d4030ab9c2833d91b0fe35deaf927"
         }
       ]
     },
@@ -382,7 +410,7 @@
         {
           "name": "Enzyme source",
           "repo": "nsiccha/Enzyme",
-          "sha": "09f4483f63f8a730e227e25040f425c9252bfbd5",
+          "sha": "501f7424c86a6f737f0415bba296b0fcf77a2b73",
           "why": "The opt-in Reactant stack selects this compiler revision."
         }
       ],
@@ -451,6 +479,15 @@
             "test/lit_tests/diffrules/enzymexla/lu.mlir"
           ],
           "native_build": "4b6f55d686670e5d263b10244d1645fcfaff39da5985f54cf5be2c52ced2d41f"
+        },
+        {
+          "base": "0d0f49a5da4f77ef15b628632f527e52da63bcf3",
+          "result": "passed",
+          "detail": "LLVM 24 CPU optimizer built from Enzyme-JAX 976efe4d924ae9ac6e8d97a2abc2459e909dfa64 and Enzyme 501f7424c86a6f737f0415bba296b0fcf77a2b73. The listed fixtures recorded PASS.",
+          "tests": [
+            "test/lit_tests/diffrules/enzymexla/lu.mlir"
+          ],
+          "native_build": "98d5692c0d91ccbf901dbaa317ed2769b21d4030ab9c2833d91b0fe35deaf927"
         }
       ]
     },
@@ -514,7 +551,7 @@
         {
           "name": "Enzyme source",
           "repo": "nsiccha/Enzyme",
-          "sha": "09f4483f63f8a730e227e25040f425c9252bfbd5",
+          "sha": "501f7424c86a6f737f0415bba296b0fcf77a2b73",
           "why": "The opt-in Reactant stack selects this compiler revision."
         }
       ],
@@ -591,6 +628,15 @@
             "test/lit_tests/diffrules/enzymexla/svd.mlir"
           ],
           "native_build": "4b6f55d686670e5d263b10244d1645fcfaff39da5985f54cf5be2c52ced2d41f"
+        },
+        {
+          "base": "0d0f49a5da4f77ef15b628632f527e52da63bcf3",
+          "result": "passed",
+          "detail": "LLVM 24 CPU optimizer built from Enzyme-JAX 976efe4d924ae9ac6e8d97a2abc2459e909dfa64 and Enzyme 501f7424c86a6f737f0415bba296b0fcf77a2b73. The listed fixtures recorded PASS.",
+          "tests": [
+            "test/lit_tests/diffrules/enzymexla/svd.mlir"
+          ],
+          "native_build": "98d5692c0d91ccbf901dbaa317ed2769b21d4030ab9c2833d91b0fe35deaf927"
         }
       ],
       "draft": {
@@ -603,7 +649,7 @@
       "id": "float-conversion-rounding",
       "role": "fix",
       "title": "A nested floating-point conversion can lose its rounding step",
-      "summary": "A round trip from f64 through f32 and back must preserve the rounded value. The pin checks intermediate width. PR #3345 adds a stricter guard for precision, exponent range and supported formats.",
+      "summary": "Upstream #4078 tests whether the first conversion is lossless before collapsing a chain. A round trip through f32 now preserves observable rounding, including when the intermediate format has the same width but a different exponent range.",
       "repairs": [
         {
           "id": "convert-convert-float-exact",
@@ -621,34 +667,31 @@
         {
           "url": "https://github.com/EnzymeAD/Enzyme-JAX/pull/3345",
           "relation": "related"
+        },
+        {
+          "url": "https://github.com/EnzymeAD/Enzyme-JAX/pull/4078",
+          "relation": "superseded-by"
         }
       ],
       "fix": {
         "branch": "dogfood",
         "commits": [
           {
-            "sha": "c3debdaa70580ea753b3fb3b2b564dac4176e86b",
-            "title": "ConvertConvertFloat: drop the intermediate conversion only when it is exact",
+            "sha": "4eabe279a764a22ae61617d09db440d2a538bd69",
+            "title": "ConvertConvertFloat: only fold when the first convert is lossless (#4078)",
             "original": [
-              "c3debdaa70580ea753b3fb3b2b564dac4176e86b"
-            ]
-          },
-          {
-            "sha": "6d30b74cd4ff7beb9ca5015362e4ddd43ab4be23",
-            "title": "Carry exact intermediate-format guards for floating-point conversions",
-            "original": [
-              "6d30b74cd4ff7beb9ca5015362e4ddd43ab4be23"
+              "4eabe279a764a22ae61617d09db440d2a538bd69"
             ]
           }
         ],
-        "why_together": "The merged guard checks both precision and exponent range, with conservative handling of other floating formats."
+        "why_together": "Upstream’s conversion guard and regression cases replace the local implementation."
       },
       "depends_on": [],
       "requires": [
         {
           "name": "Enzyme source",
           "repo": "nsiccha/Enzyme",
-          "sha": "09f4483f63f8a730e227e25040f425c9252bfbd5",
+          "sha": "501f7424c86a6f737f0415bba296b0fcf77a2b73",
           "why": "The opt-in Reactant stack selects this compiler revision."
         }
       ],
@@ -712,14 +755,25 @@
             "test/lit_tests/convertconvert_float.mlir"
           ],
           "native_build": "4b6f55d686670e5d263b10244d1645fcfaff39da5985f54cf5be2c52ced2d41f"
+        },
+        {
+          "base": "0d0f49a5da4f77ef15b628632f527e52da63bcf3",
+          "result": "passed",
+          "detail": "LLVM 24 CPU optimizer built from Enzyme-JAX 976efe4d924ae9ac6e8d97a2abc2459e909dfa64 and Enzyme 501f7424c86a6f737f0415bba296b0fcf77a2b73. The listed fixtures recorded PASS.",
+          "tests": [
+            "test/lit_tests/convertconvert.mlir",
+            "test/lit_tests/convertconvert_float.mlir"
+          ],
+          "native_build": "98d5692c0d91ccbf901dbaa317ed2769b21d4030ab9c2833d91b0fe35deaf927"
         }
-      ]
+      ],
+      "draft": null
     },
     {
       "id": "complex-abs-ad",
       "role": "fix",
       "title": "Complex absolute value gives the wrong imaginary derivative",
-      "summary": "The original forward and reverse rules conjugated the wrong operand. At a purely imaginary nonzero input the sign of the imaginary contribution was reversed. Upstream fixed both modes in #3509.",
+      "summary": "The original forward and reverse rules conjugated the wrong operand. At a purely imaginary nonzero input the sign of the imaginary contribution was reversed. Upstream #3509 fixed both modes at nonzero inputs. #4109 defines a zero derivative at zero.",
       "repairs": [
         {
           "id": "complex-abs-derivatives",
@@ -741,6 +795,10 @@
         {
           "url": "https://github.com/EnzymeAD/Enzyme-JAX/pull/3509",
           "relation": "superseded-by"
+        },
+        {
+          "url": "https://github.com/EnzymeAD/Enzyme-JAX/pull/4109",
+          "relation": "fixes"
         }
       ],
       "fix": {
@@ -752,16 +810,23 @@
             "original": [
               "bac01103036c88a1c18cd046ba92c7f4bab37a6a"
             ]
+          },
+          {
+            "sha": "a0eb2db99f0e823a0e08a06b0a62bc4418d31e29",
+            "title": "Return a zero derivative for complex abs at zero (#4109)",
+            "original": [
+              "a0eb2db99f0e823a0e08a06b0a62bc4418d31e29"
+            ]
           }
         ],
-        "why_together": "Upstream implements the complex conjugation rules on the current interfaces."
+        "why_together": "The general complex derivative and the zero-input rule cover complementary domains."
       },
       "depends_on": [],
       "requires": [
         {
           "name": "Enzyme source",
           "repo": "nsiccha/Enzyme",
-          "sha": "09f4483f63f8a730e227e25040f425c9252bfbd5",
+          "sha": "501f7424c86a6f737f0415bba296b0fcf77a2b73",
           "why": "The opt-in Reactant stack selects this compiler revision."
         }
       ],
@@ -819,6 +884,16 @@
             "test/lit_tests/diffrules/stablehlo/abs.mlir"
           ],
           "native_build": "4b6f55d686670e5d263b10244d1645fcfaff39da5985f54cf5be2c52ced2d41f"
+        },
+        {
+          "base": "0d0f49a5da4f77ef15b628632f527e52da63bcf3",
+          "result": "passed",
+          "detail": "LLVM 24 CPU optimizer built from Enzyme-JAX 976efe4d924ae9ac6e8d97a2abc2459e909dfa64 and Enzyme 501f7424c86a6f737f0415bba296b0fcf77a2b73. The listed fixtures recorded PASS.",
+          "tests": [
+            "test/lit_tests/diffrules/stablehlo/abs.mlir",
+            "test/lit_tests/nonan_compare_abs_complex.mlir"
+          ],
+          "native_build": "98d5692c0d91ccbf901dbaa317ed2769b21d4030ab9c2833d91b0fe35deaf927"
         }
       ]
     },
@@ -879,7 +954,7 @@
         {
           "name": "Enzyme source",
           "repo": "nsiccha/Enzyme",
-          "sha": "09f4483f63f8a730e227e25040f425c9252bfbd5",
+          "sha": "501f7424c86a6f737f0415bba296b0fcf77a2b73",
           "why": "The opt-in Reactant stack selects this compiler revision."
         }
       ],
@@ -943,6 +1018,16 @@
             "test/lit_tests/diffrules/stablehlo/reduce_mul_complex.mlir"
           ],
           "native_build": "4b6f55d686670e5d263b10244d1645fcfaff39da5985f54cf5be2c52ced2d41f"
+        },
+        {
+          "base": "0d0f49a5da4f77ef15b628632f527e52da63bcf3",
+          "result": "passed",
+          "detail": "LLVM 24 CPU optimizer built from Enzyme-JAX 976efe4d924ae9ac6e8d97a2abc2459e909dfa64 and Enzyme 501f7424c86a6f737f0415bba296b0fcf77a2b73. The listed fixtures recorded PASS.",
+          "tests": [
+            "test/lit_tests/diffrules/stablehlo/reduce_mul.mlir",
+            "test/lit_tests/diffrules/stablehlo/reduce_mul_complex.mlir"
+          ],
+          "native_build": "98d5692c0d91ccbf901dbaa317ed2769b21d4030ab9c2833d91b0fe35deaf927"
         }
       ]
     },
@@ -999,7 +1084,7 @@
         {
           "name": "Enzyme source",
           "repo": "nsiccha/Enzyme",
-          "sha": "09f4483f63f8a730e227e25040f425c9252bfbd5",
+          "sha": "501f7424c86a6f737f0415bba296b0fcf77a2b73",
           "why": "The opt-in Reactant stack selects this compiler revision."
         }
       ],
@@ -1085,6 +1170,15 @@
             "test/lit_tests/linalg/lapack/getrf_tall.mlir"
           ],
           "native_build": "4b6f55d686670e5d263b10244d1645fcfaff39da5985f54cf5be2c52ced2d41f"
+        },
+        {
+          "base": "0d0f49a5da4f77ef15b628632f527e52da63bcf3",
+          "result": "passed",
+          "detail": "LLVM 24 CPU optimizer built from Enzyme-JAX 976efe4d924ae9ac6e8d97a2abc2459e909dfa64 and Enzyme 501f7424c86a6f737f0415bba296b0fcf77a2b73. The listed fixtures recorded PASS.",
+          "tests": [
+            "test/lit_tests/linalg/lapack/getrf_tall.mlir"
+          ],
+          "native_build": "98d5692c0d91ccbf901dbaa317ed2769b21d4030ab9c2833d91b0fe35deaf927"
         }
       ]
     },
@@ -1180,7 +1274,7 @@
         {
           "name": "Enzyme source",
           "repo": "nsiccha/Enzyme",
-          "sha": "09f4483f63f8a730e227e25040f425c9252bfbd5",
+          "sha": "501f7424c86a6f737f0415bba296b0fcf77a2b73",
           "why": "The opt-in Reactant stack selects this compiler revision."
         }
       ],
@@ -1248,6 +1342,15 @@
             "test/lit_tests/reducepad.mlir"
           ],
           "native_build": "4b6f55d686670e5d263b10244d1645fcfaff39da5985f54cf5be2c52ced2d41f"
+        },
+        {
+          "base": "0d0f49a5da4f77ef15b628632f527e52da63bcf3",
+          "result": "passed",
+          "detail": "LLVM 24 CPU optimizer built from Enzyme-JAX 976efe4d924ae9ac6e8d97a2abc2459e909dfa64 and Enzyme 501f7424c86a6f737f0415bba296b0fcf77a2b73. The listed fixtures recorded PASS.",
+          "tests": [
+            "test/lit_tests/reducepad.mlir"
+          ],
+          "native_build": "98d5692c0d91ccbf901dbaa317ed2769b21d4030ab9c2833d91b0fe35deaf927"
         }
       ]
     },
@@ -1293,7 +1396,7 @@
         {
           "name": "Enzyme source",
           "repo": "nsiccha/Enzyme",
-          "sha": "09f4483f63f8a730e227e25040f425c9252bfbd5",
+          "sha": "501f7424c86a6f737f0415bba296b0fcf77a2b73",
           "why": "The opt-in Reactant stack selects this compiler revision."
         }
       ],
@@ -1357,6 +1460,16 @@
             "test/lit_tests/reshapedynamicslice.mlir"
           ],
           "native_build": "4b6f55d686670e5d263b10244d1645fcfaff39da5985f54cf5be2c52ced2d41f"
+        },
+        {
+          "base": "0d0f49a5da4f77ef15b628632f527e52da63bcf3",
+          "result": "passed",
+          "detail": "LLVM 24 CPU optimizer built from Enzyme-JAX 976efe4d924ae9ac6e8d97a2abc2459e909dfa64 and Enzyme 501f7424c86a6f737f0415bba296b0fcf77a2b73. The listed fixtures recorded PASS.",
+          "tests": [
+            "test/lit_tests/reshapedus_unchanged.mlir",
+            "test/lit_tests/reshapedynamicslice.mlir"
+          ],
+          "native_build": "98d5692c0d91ccbf901dbaa317ed2769b21d4030ab9c2833d91b0fe35deaf927"
         }
       ]
     },
@@ -1406,7 +1519,7 @@
         {
           "name": "Enzyme source",
           "repo": "nsiccha/Enzyme",
-          "sha": "09f4483f63f8a730e227e25040f425c9252bfbd5",
+          "sha": "501f7424c86a6f737f0415bba296b0fcf77a2b73",
           "why": "The opt-in Reactant stack selects this compiler revision."
         }
       ],
@@ -1488,6 +1601,19 @@
             "test/lit_tests/while_pad_induction_reduction.mlir"
           ],
           "native_build": "4b6f55d686670e5d263b10244d1645fcfaff39da5985f54cf5be2c52ced2d41f"
+        },
+        {
+          "base": "0d0f49a5da4f77ef15b628632f527e52da63bcf3",
+          "result": "passed",
+          "detail": "LLVM 24 CPU optimizer built from Enzyme-JAX 976efe4d924ae9ac6e8d97a2abc2459e909dfa64 and Enzyme 501f7424c86a6f737f0415bba296b0fcf77a2b73. The listed fixtures recorded PASS.",
+          "tests": [
+            "test/lit_tests/autobatching/loop_to_reduce.mlir",
+            "test/lit_tests/dotsimplify.mlir",
+            "test/lit_tests/exponential_minus_one_simplify.mlir",
+            "test/lit_tests/selfsubtract.mlir",
+            "test/lit_tests/while_pad_induction_reduction.mlir"
+          ],
+          "native_build": "98d5692c0d91ccbf901dbaa317ed2769b21d4030ab9c2833d91b0fe35deaf927"
         }
       ]
     },
@@ -1537,7 +1663,7 @@
         {
           "name": "Enzyme source",
           "repo": "nsiccha/Enzyme",
-          "sha": "09f4483f63f8a730e227e25040f425c9252bfbd5",
+          "sha": "501f7424c86a6f737f0415bba296b0fcf77a2b73",
           "why": "The opt-in Reactant stack selects this compiler revision."
         }
       ],
@@ -1595,6 +1721,15 @@
             "test/lit_tests/linalg/lapack/gesdd_complex.mlir"
           ],
           "native_build": "4b6f55d686670e5d263b10244d1645fcfaff39da5985f54cf5be2c52ced2d41f"
+        },
+        {
+          "base": "0d0f49a5da4f77ef15b628632f527e52da63bcf3",
+          "result": "passed",
+          "detail": "LLVM 24 CPU optimizer built from Enzyme-JAX 976efe4d924ae9ac6e8d97a2abc2459e909dfa64 and Enzyme 501f7424c86a6f737f0415bba296b0fcf77a2b73. The listed fixtures recorded PASS.",
+          "tests": [
+            "test/lit_tests/linalg/lapack/gesdd_complex.mlir"
+          ],
+          "native_build": "98d5692c0d91ccbf901dbaa317ed2769b21d4030ab9c2833d91b0fe35deaf927"
         }
       ]
     },
@@ -1672,6 +1807,15 @@
             "test/lit_tests/slicedotgeneral_strided_extents.mlir"
           ],
           "native_build": "4b6f55d686670e5d263b10244d1645fcfaff39da5985f54cf5be2c52ced2d41f"
+        },
+        {
+          "base": "0d0f49a5da4f77ef15b628632f527e52da63bcf3",
+          "result": "passed",
+          "detail": "LLVM 24 CPU optimizer built from Enzyme-JAX 976efe4d924ae9ac6e8d97a2abc2459e909dfa64 and Enzyme 501f7424c86a6f737f0415bba296b0fcf77a2b73. The listed fixtures recorded PASS.",
+          "tests": [
+            "test/lit_tests/slicedotgeneral_strided_extents.mlir"
+          ],
+          "native_build": "98d5692c0d91ccbf901dbaa317ed2769b21d4030ab9c2833d91b0fe35deaf927"
         }
       ],
       "requires": [],
@@ -1825,6 +1969,20 @@
             "test/lit_tests/while_repeated_induction_reduction.mlir"
           ],
           "native_build": "4b6f55d686670e5d263b10244d1645fcfaff39da5985f54cf5be2c52ced2d41f"
+        },
+        {
+          "base": "0d0f49a5da4f77ef15b628632f527e52da63bcf3",
+          "result": "passed",
+          "detail": "LLVM 24 CPU optimizer built from Enzyme-JAX 976efe4d924ae9ac6e8d97a2abc2459e909dfa64 and Enzyme 501f7424c86a6f737f0415bba296b0fcf77a2b73. The listed fixtures recorded PASS.",
+          "tests": [
+            "test/lit_tests/checkpoint_requested_parallel.mlir",
+            "test/lit_tests/checkpoint_requested_unroll.mlir",
+            "test/lit_tests/diffrules/stablehlo/while_checkpointing_replayed_capture.mlir",
+            "test/lit_tests/if.mlir",
+            "test/lit_tests/slice_if_result_dominance.mlir",
+            "test/lit_tests/while_repeated_induction_reduction.mlir"
+          ],
+          "native_build": "98d5692c0d91ccbf901dbaa317ed2769b21d4030ab9c2833d91b0fe35deaf927"
         }
       ],
       "requires": [],
@@ -1909,6 +2067,15 @@
             "test/lit_tests/while_affine_index_nested_loop.mlir"
           ],
           "native_build": "4b6f55d686670e5d263b10244d1645fcfaff39da5985f54cf5be2c52ced2d41f"
+        },
+        {
+          "base": "0d0f49a5da4f77ef15b628632f527e52da63bcf3",
+          "result": "passed",
+          "detail": "LLVM 24 CPU optimizer built from Enzyme-JAX 976efe4d924ae9ac6e8d97a2abc2459e909dfa64 and Enzyme 501f7424c86a6f737f0415bba296b0fcf77a2b73. The listed fixtures recorded PASS.",
+          "tests": [
+            "test/lit_tests/while_affine_index_nested_loop.mlir"
+          ],
+          "native_build": "98d5692c0d91ccbf901dbaa317ed2769b21d4030ab9c2833d91b0fe35deaf927"
         }
       ],
       "requires": [],
@@ -1924,6 +2091,10 @@
         {
           "relation": "related",
           "url": "https://github.com/EnzymeAD/Enzyme-JAX/pull/4005"
+        },
+        {
+          "url": "https://github.com/EnzymeAD/Enzyme-JAX/pull/4050",
+          "relation": "related"
         }
       ],
       "fix": {
@@ -2140,6 +2311,23 @@
             "test/lit_tests/preserve_loop_licm.mlir"
           ],
           "native_build": "4b6f55d686670e5d263b10244d1645fcfaff39da5985f54cf5be2c52ced2d41f"
+        },
+        {
+          "base": "0d0f49a5da4f77ef15b628632f527e52da63bcf3",
+          "result": "passed",
+          "detail": "LLVM 24 CPU optimizer built from Enzyme-JAX 976efe4d924ae9ac6e8d97a2abc2459e909dfa64 and Enzyme 501f7424c86a6f737f0415bba296b0fcf77a2b73. The listed fixtures recorded PASS.",
+          "tests": [
+            "test/lit_tests/batchtests/custom_call.mlir",
+            "test/lit_tests/batchtests/pad.mlir",
+            "test/lit_tests/batchtests/preserve_loop.mlir",
+            "test/lit_tests/diffrules/stablehlo/while_preserve_loop.mlir",
+            "test/lit_tests/diffrules/stablehlo/while_singleton_tensor_cache.mlir",
+            "test/lit_tests/preserve_control_flow_export.mlir",
+            "test/lit_tests/preserve_loop.mlir",
+            "test/lit_tests/preserve_loop_bounds.mlir",
+            "test/lit_tests/preserve_loop_licm.mlir"
+          ],
+          "native_build": "98d5692c0d91ccbf901dbaa317ed2769b21d4030ab9c2833d91b0fe35deaf927"
         }
       ],
       "requires": [],
@@ -2267,6 +2455,16 @@
             "test/lit_tests/preserve_reduction_export.mlir"
           ],
           "native_build": "4b6f55d686670e5d263b10244d1645fcfaff39da5985f54cf5be2c52ced2d41f"
+        },
+        {
+          "base": "0d0f49a5da4f77ef15b628632f527e52da63bcf3",
+          "result": "passed",
+          "detail": "LLVM 24 CPU optimizer built from Enzyme-JAX 976efe4d924ae9ac6e8d97a2abc2459e909dfa64 and Enzyme 501f7424c86a6f737f0415bba296b0fcf77a2b73. The listed fixtures recorded PASS.",
+          "tests": [
+            "test/lit_tests/preserve_gather_order.mlir",
+            "test/lit_tests/preserve_reduction_export.mlir"
+          ],
+          "native_build": "98d5692c0d91ccbf901dbaa317ed2769b21d4030ab9c2833d91b0fe35deaf927"
         }
       ],
       "requires": [],
@@ -2369,6 +2567,15 @@
             "test/lit_tests/while_early_exit_cache.mlir"
           ],
           "native_build": "4b6f55d686670e5d263b10244d1645fcfaff39da5985f54cf5be2c52ced2d41f"
+        },
+        {
+          "base": "0d0f49a5da4f77ef15b628632f527e52da63bcf3",
+          "result": "passed",
+          "detail": "LLVM 24 CPU optimizer built from Enzyme-JAX 976efe4d924ae9ac6e8d97a2abc2459e909dfa64 and Enzyme 501f7424c86a6f737f0415bba296b0fcf77a2b73. The listed fixtures recorded PASS.",
+          "tests": [
+            "test/lit_tests/while_early_exit_cache.mlir"
+          ],
+          "native_build": "98d5692c0d91ccbf901dbaa317ed2769b21d4030ab9c2833d91b0fe35deaf927"
         }
       ],
       "requires": [],
@@ -2521,6 +2728,19 @@
             "test/lit_tests/while_if_nested_removal.mlir"
           ],
           "native_build": "4b6f55d686670e5d263b10244d1645fcfaff39da5985f54cf5be2c52ced2d41f"
+        },
+        {
+          "base": "0d0f49a5da4f77ef15b628632f527e52da63bcf3",
+          "result": "passed",
+          "detail": "LLVM 24 CPU optimizer built from Enzyme-JAX 976efe4d924ae9ac6e8d97a2abc2459e909dfa64 and Enzyme 501f7424c86a6f737f0415bba296b0fcf77a2b73. The listed fixtures recorded PASS.",
+          "tests": [
+            "test/lit_tests/diffrules/stablehlo/case.mlir",
+            "test/lit_tests/diffrules/stablehlo/case_remove.mlir",
+            "test/lit_tests/diffrules/stablehlo/if.mlir",
+            "test/lit_tests/diffrules/stablehlo/while_nested_if_adjoint.mlir",
+            "test/lit_tests/while_if_nested_removal.mlir"
+          ],
+          "native_build": "98d5692c0d91ccbf901dbaa317ed2769b21d4030ab9c2833d91b0fe35deaf927"
         }
       ],
       "requires": [],
@@ -2619,6 +2839,15 @@
             "test/lit_tests/linalg/lapack/getrf_tall.mlir"
           ],
           "native_build": "4b6f55d686670e5d263b10244d1645fcfaff39da5985f54cf5be2c52ced2d41f"
+        },
+        {
+          "base": "0d0f49a5da4f77ef15b628632f527e52da63bcf3",
+          "result": "passed",
+          "detail": "LLVM 24 CPU optimizer built from Enzyme-JAX 976efe4d924ae9ac6e8d97a2abc2459e909dfa64 and Enzyme 501f7424c86a6f737f0415bba296b0fcf77a2b73. The listed fixtures recorded PASS.",
+          "tests": [
+            "test/lit_tests/linalg/lapack/getrf_tall.mlir"
+          ],
+          "native_build": "98d5692c0d91ccbf901dbaa317ed2769b21d4030ab9c2833d91b0fe35deaf927"
         }
       ]
     },
@@ -2721,6 +2950,24 @@
             "test/lit_tests/diffrules/stablehlo/triangular_solve.mlir"
           ],
           "native_build": "4b6f55d686670e5d263b10244d1645fcfaff39da5985f54cf5be2c52ced2d41f"
+        },
+        {
+          "base": "0d0f49a5da4f77ef15b628632f527e52da63bcf3",
+          "result": "passed",
+          "detail": "LLVM 24 CPU optimizer built from Enzyme-JAX 976efe4d924ae9ac6e8d97a2abc2459e909dfa64 and Enzyme 501f7424c86a6f737f0415bba296b0fcf77a2b73. The listed fixtures recorded PASS.",
+          "tests": [
+            "test/lit_tests/diffrules/stablehlo/triangular_solve-complex-adjoint.mlir",
+            "test/lit_tests/diffrules/stablehlo/triangular_solve-complex-left-lower.mlir",
+            "test/lit_tests/diffrules/stablehlo/triangular_solve-complex-left-upper.mlir",
+            "test/lit_tests/diffrules/stablehlo/triangular_solve-complex-right-lower.mlir",
+            "test/lit_tests/diffrules/stablehlo/triangular_solve-complex-right-upper.mlir",
+            "test/lit_tests/diffrules/stablehlo/triangular_solve-real-left-lower.mlir",
+            "test/lit_tests/diffrules/stablehlo/triangular_solve-real-left-upper.mlir",
+            "test/lit_tests/diffrules/stablehlo/triangular_solve-real-right-lower.mlir",
+            "test/lit_tests/diffrules/stablehlo/triangular_solve-real-right-upper.mlir",
+            "test/lit_tests/diffrules/stablehlo/triangular_solve.mlir"
+          ],
+          "native_build": "98d5692c0d91ccbf901dbaa317ed2769b21d4030ab9c2833d91b0fe35deaf927"
         }
       ]
     },
@@ -2848,6 +3095,29 @@
             "test/lit_tests/while_early_exit_cache.mlir"
           ],
           "native_build": "4b6f55d686670e5d263b10244d1645fcfaff39da5985f54cf5be2c52ced2d41f"
+        },
+        {
+          "base": "0d0f49a5da4f77ef15b628632f527e52da63bcf3",
+          "result": "passed",
+          "detail": "LLVM 24 CPU optimizer built from Enzyme-JAX 976efe4d924ae9ac6e8d97a2abc2459e909dfa64 and Enzyme 501f7424c86a6f737f0415bba296b0fcf77a2b73. The listed fixtures recorded PASS.",
+          "tests": [
+            "test/lit_tests/diffrules/stablehlo/while2.mlir",
+            "test/lit_tests/diffrules/stablehlo/while_data_dependent_constant_refs.mlir",
+            "test/lit_tests/diffrules/stablehlo/while_data_dependent_trip_count.mlir",
+            "test/lit_tests/diffrules/stablehlo/while_data_dependent_trip_count_effects.mlir",
+            "test/lit_tests/while_early_exit_cache.mlir"
+          ],
+          "native_build": "98d5692c0d91ccbf901dbaa317ed2769b21d4030ab9c2833d91b0fe35deaf927"
+        }
+      ],
+      "upstream_refs": [
+        {
+          "url": "https://github.com/EnzymeAD/Enzyme-JAX/pull/4050",
+          "relation": "related"
+        },
+        {
+          "url": "https://github.com/EnzymeAD/Enzyme-JAX/pull/4089",
+          "relation": "related"
         }
       ]
     },
@@ -2913,6 +3183,17 @@
             "test/lit_tests/diffrules/stablehlo/while_trip_count.mlir"
           ],
           "native_build": "4b6f55d686670e5d263b10244d1645fcfaff39da5985f54cf5be2c52ced2d41f"
+        },
+        {
+          "base": "0d0f49a5da4f77ef15b628632f527e52da63bcf3",
+          "result": "passed",
+          "detail": "LLVM 24 CPU optimizer built from Enzyme-JAX 976efe4d924ae9ac6e8d97a2abc2459e909dfa64 and Enzyme 501f7424c86a6f737f0415bba296b0fcf77a2b73. The listed fixtures recorded PASS.",
+          "tests": [
+            "test/lit_tests/diffrules/stablehlo/while_checkpointing_binomial_nested_full.mlir",
+            "test/lit_tests/diffrules/stablehlo/while_dyn.mlir",
+            "test/lit_tests/diffrules/stablehlo/while_trip_count.mlir"
+          ],
+          "native_build": "98d5692c0d91ccbf901dbaa317ed2769b21d4030ab9c2833d91b0fe35deaf927"
         }
       ]
     },
@@ -2970,6 +3251,15 @@
             "test/lit_tests/compare_range_fold.mlir"
           ],
           "native_build": "4b6f55d686670e5d263b10244d1645fcfaff39da5985f54cf5be2c52ced2d41f"
+        },
+        {
+          "base": "0d0f49a5da4f77ef15b628632f527e52da63bcf3",
+          "result": "passed",
+          "detail": "LLVM 24 CPU optimizer built from Enzyme-JAX 976efe4d924ae9ac6e8d97a2abc2459e909dfa64 and Enzyme 501f7424c86a6f737f0415bba296b0fcf77a2b73. The listed fixtures recorded PASS.",
+          "tests": [
+            "test/lit_tests/compare_range_fold.mlir"
+          ],
+          "native_build": "98d5692c0d91ccbf901dbaa317ed2769b21d4030ab9c2833d91b0fe35deaf927"
         }
       ]
     },
@@ -3018,6 +3308,15 @@
             "test/test_hlo_enzyme_dialect.py"
           ],
           "native_build": "ba53b0aaa076bf8cfaa5e3c27e48dfd63d9af6163a016e71c710c88cfa6c58fb"
+        },
+        {
+          "base": "0d0f49a5da4f77ef15b628632f527e52da63bcf3",
+          "result": "passed",
+          "detail": "//test:test_hlo_enzyme_dialect PASSED in 13.9s; 28 cases, 0 failures, 0 errors, 0 skipped; CPU only",
+          "tests": [
+            "test/test_hlo_enzyme_dialect.py"
+          ],
+          "native_build": "ecb7ffcdec5adf2a92ebcf7035fcff9f84b38cfd218ba14161cbb1bb6ac2f889"
         }
       ]
     },
@@ -3086,6 +3385,24 @@
             "test/test_hlo_enzyme_dialect.py"
           ],
           "native_build": "ba53b0aaa076bf8cfaa5e3c27e48dfd63d9af6163a016e71c710c88cfa6c58fb"
+        },
+        {
+          "base": "0d0f49a5da4f77ef15b628632f527e52da63bcf3",
+          "result": "passed",
+          "detail": "LLVM 24 CPU optimizer built from Enzyme-JAX 976efe4d924ae9ac6e8d97a2abc2459e909dfa64 and Enzyme 501f7424c86a6f737f0415bba296b0fcf77a2b73. The listed fixtures recorded PASS.",
+          "tests": [
+            "test/lit_tests/diffrules/stablehlo/reverse_batched.mlir"
+          ],
+          "native_build": "98d5692c0d91ccbf901dbaa317ed2769b21d4030ab9c2833d91b0fe35deaf927"
+        },
+        {
+          "base": "0d0f49a5da4f77ef15b628632f527e52da63bcf3",
+          "result": "passed",
+          "detail": "//test:test_hlo_enzyme_dialect PASSED in 13.9s; 28 cases, 0 failures, 0 errors, 0 skipped; CPU only",
+          "tests": [
+            "test/test_hlo_enzyme_dialect.py"
+          ],
+          "native_build": "ecb7ffcdec5adf2a92ebcf7035fcff9f84b38cfd218ba14161cbb1bb6ac2f889"
         }
       ]
     },
@@ -3133,6 +3450,16 @@
             "test/lit_tests/diffrules/stablehlo/while6.mlir"
           ],
           "native_build": "4b6f55d686670e5d263b10244d1645fcfaff39da5985f54cf5be2c52ced2d41f"
+        },
+        {
+          "base": "0d0f49a5da4f77ef15b628632f527e52da63bcf3",
+          "result": "passed",
+          "detail": "LLVM 24 CPU optimizer built from Enzyme-JAX 976efe4d924ae9ac6e8d97a2abc2459e909dfa64 and Enzyme 501f7424c86a6f737f0415bba296b0fcf77a2b73. The listed fixtures recorded PASS.",
+          "tests": [
+            "test/lit_tests/add_zero_dus_to_dus.mlir",
+            "test/lit_tests/diffrules/stablehlo/while6.mlir"
+          ],
+          "native_build": "98d5692c0d91ccbf901dbaa317ed2769b21d4030ab9c2833d91b0fe35deaf927"
         }
       ]
     },
@@ -3193,6 +3520,15 @@
           "result": "passed",
           "native_build": "4ea192721efa6bc5187bcef69ca79ca009f086d4f8c5e510690a13dd8c7151b6",
           "detail": "Built in this sweep with Reactant.jl cfc22d56fbcc's cuda13 config (CUDA 13.2.1, no override), Ubuntu clang version 18.1.8 (20ubuntu8), Enzyme-JAX 21d237b9dd46 and Enzyme f12db997a314. It loaded on CUDA:0 NVIDIA GeForce RTX 5060 Ti and passed the device, jit and reverse-while checks of accept.jl."
+        },
+        {
+          "base": "0d0f49a5da4f77ef15b628632f527e52da63bcf3",
+          "tests": [
+            "CUDA 13.2.1 libReactantExtra loads"
+          ],
+          "result": "passed",
+          "native_build": "8aa99a016f2a3348b400aa5274f8ef5b8ef20bd2eb9c91ceebc0f88bb6139eb8",
+          "detail": "Built in this sweep with Reactant.jl 62f256de95dc's cuda13 config (CUDA 13.2.1, no override), Ubuntu clang version 18.1.8 (20ubuntu8), Enzyme-JAX 976efe4d924a and Enzyme 501f7424c86a. It loaded on CUDA:0 NVIDIA GeForce RTX 5060 Ti and passed the device, jit and reverse-while checks of accept.jl."
         }
       ]
     },
@@ -3232,6 +3568,15 @@
             "test/test_pipeline_options.py"
           ],
           "native_build": "ba53b0aaa076bf8cfaa5e3c27e48dfd63d9af6163a016e71c710c88cfa6c58fb"
+        },
+        {
+          "base": "0d0f49a5da4f77ef15b628632f527e52da63bcf3",
+          "result": "passed",
+          "detail": "//test:test_pipeline_options PASSED in 4.4s; 1 cases, 0 failures, 0 errors, 0 skipped; CPU only",
+          "tests": [
+            "test/test_pipeline_options.py"
+          ],
+          "native_build": "ecb7ffcdec5adf2a92ebcf7035fcff9f84b38cfd218ba14161cbb1bb6ac2f889"
         }
       ]
     },
@@ -3268,6 +3613,15 @@
             "test/test_hlo_import_errors.py"
           ],
           "native_build": "ba53b0aaa076bf8cfaa5e3c27e48dfd63d9af6163a016e71c710c88cfa6c58fb"
+        },
+        {
+          "base": "0d0f49a5da4f77ef15b628632f527e52da63bcf3",
+          "result": "passed",
+          "detail": "//test:test_hlo_import_errors PASSED in 2.8s; 1 cases, 0 failures, 0 errors, 0 skipped; CPU only",
+          "tests": [
+            "test/test_hlo_import_errors.py"
+          ],
+          "native_build": "ecb7ffcdec5adf2a92ebcf7035fcff9f84b38cfd218ba14161cbb1bb6ac2f889"
         }
       ]
     },
@@ -3314,6 +3668,15 @@
             "test/test_jit_options.py"
           ],
           "native_build": "ba53b0aaa076bf8cfaa5e3c27e48dfd63d9af6163a016e71c710c88cfa6c58fb"
+        },
+        {
+          "base": "0d0f49a5da4f77ef15b628632f527e52da63bcf3",
+          "result": "passed",
+          "detail": "//test:test_jit_options PASSED in 2.9s; 1 cases, 0 failures, 0 errors, 0 skipped; CPU only",
+          "tests": [
+            "test/test_jit_options.py"
+          ],
+          "native_build": "ecb7ffcdec5adf2a92ebcf7035fcff9f84b38cfd218ba14161cbb1bb6ac2f889"
         }
       ]
     },
@@ -3353,6 +3716,15 @@
             "test/test_call_shapes.py"
           ],
           "native_build": "ba53b0aaa076bf8cfaa5e3c27e48dfd63d9af6163a016e71c710c88cfa6c58fb"
+        },
+        {
+          "base": "0d0f49a5da4f77ef15b628632f527e52da63bcf3",
+          "result": "passed",
+          "detail": "//test:test_call_shapes PASSED in 3.3s; 1 cases, 0 failures, 0 errors, 0 skipped; CPU only",
+          "tests": [
+            "test/test_call_shapes.py"
+          ],
+          "native_build": "ecb7ffcdec5adf2a92ebcf7035fcff9f84b38cfd218ba14161cbb1bb6ac2f889"
         }
       ]
     },
@@ -3389,6 +3761,62 @@
             "test/test_hlo_dialect_detection.py"
           ],
           "native_build": "ba53b0aaa076bf8cfaa5e3c27e48dfd63d9af6163a016e71c710c88cfa6c58fb"
+        },
+        {
+          "base": "0d0f49a5da4f77ef15b628632f527e52da63bcf3",
+          "result": "passed",
+          "detail": "//test:test_hlo_dialect_detection PASSED in 3.5s; 1 cases, 0 failures, 0 errors, 0 skipped; CPU only",
+          "tests": [
+            "test/test_hlo_dialect_detection.py"
+          ],
+          "native_build": "ecb7ffcdec5adf2a92ebcf7035fcff9f84b38cfd218ba14161cbb1bb6ac2f889"
+        }
+      ]
+    },
+    {
+      "id": "reorder-elementwise-region",
+      "role": "fix",
+      "title": "An elementwise rewrite moves work out of a conditional branch or a loop body",
+      "summary": "reorder_elementwise_and_shape_op rewrites log(reshape(x)) as reshape(log(x)) by moving the elementwise operation up to the reshape. When the reshape is defined outside the operation’s block, the log leaves an if branch or a while body. It then runs when the branch is not taken or the loop runs zero times, and if_to_select can turn the remaining branch into an eager select. Apply the rewrite only when the reshape is in the same block.",
+      "repairs": [],
+      "upstream_refs": [],
+      "fix": {
+        "branch": "dogfood",
+        "commits": [
+          {
+            "sha": "35aeb576489951f8231af7671638665db66631b7",
+            "title": "Keep reorder_elementwise_and_shape_op within the elementwise op's block",
+            "original": [
+              "35aeb576489951f8231af7671638665db66631b7"
+            ]
+          },
+          {
+            "sha": "e110b75151492f6f8baa8ea7bd5fcc213425285e",
+            "title": "Keep transpose_if2's negate inside the else branch it is computed in",
+            "original": [
+              "e110b75151492f6f8baa8ea7bd5fcc213425285e"
+            ]
+          }
+        ],
+        "why_together": "The first commit adds the guard and its regression cases. The second updates transpose_if2.mlir, whose checks described the hoist the guard removes: its negate now stays in the else branch."
+      },
+      "depends_on": [],
+      "requires": [],
+      "draft": {
+        "title": "An elementwise rewrite moves work out of a conditional branch or a loop body",
+        "body": "reorder_elementwise_and_shape_op rewrites log(reshape(x)) as reshape(log(x)) by moving the elementwise operation up to the reshape. When the reshape is defined outside the operation’s block, the log leaves an if branch or a while body. It then runs when the branch is not taken or the loop runs zero times, and if_to_select can turn the remaining branch into an eager select. Apply the rewrite only when the reshape is in the same block.\n\nSee [the regression cases](https://github.com/nsiccha/Enzyme-JAX/blob/35aeb576489951f8231af7671638665db66631b7/test/lit_tests/reorder_elementwise_shape_region.mlir).",
+        "prepared_at": "2026-12-13T21:18:48+00:00"
+      },
+      "validation": [
+        {
+          "base": "0d0f49a5da4f77ef15b628632f527e52da63bcf3",
+          "result": "passed",
+          "detail": "LLVM 24 CPU optimizer built from Enzyme-JAX 976efe4d924ae9ac6e8d97a2abc2459e909dfa64 and Enzyme 501f7424c86a6f737f0415bba296b0fcf77a2b73. The listed fixtures recorded PASS.",
+          "tests": [
+            "test/lit_tests/reorder_elementwise_shape_region.mlir",
+            "test/lit_tests/transpose_if2.mlir"
+          ],
+          "native_build": "98d5692c0d91ccbf901dbaa317ed2769b21d4030ab9c2833d91b0fe35deaf927"
         }
       ]
     }
