@@ -926,21 +926,23 @@ SliceToBatchBase::matchAndRewriteImpl(stablehlo::SliceOp sliceOp,
   auto sortedRelated = mlir::topologicalSort(relatedOpsInRange);
   auto sortedPostOps = mlir::topologicalSort(postOps);
 
-  // Move all ops in order: preOps, then relatedOps, then postOps
-  // Strategy: insert all ops just before rangeEnd in reverse order
+  // Move all ops in order: preOps, then relatedOps, then postOps.
+  // Update blockOrder directly rather than calling rewriter.moveOpBefore so
+  // unrelated ops are not re-queued onto the greedy worklist.
   Operation *insertionPoint = &*rangeEnd;
-  for (Operation *op : llvm::reverse(sortedPostOps)) {
+  auto moveBeforePoint = [&](Operation *op) {
     op->moveBefore(insertionPoint);
+    if (blockOrder)
+      blockOrder->notifyOperationInserted(
+          op, OpBuilder::InsertPoint(block, block->end()));
     insertionPoint = op;
-  }
-  for (Operation *op : llvm::reverse(sortedRelated)) {
-    op->moveBefore(insertionPoint);
-    insertionPoint = op;
-  }
-  for (Operation *op : llvm::reverse(sortedPreOps)) {
-    op->moveBefore(insertionPoint);
-    insertionPoint = op;
-  }
+  };
+  for (Operation *op : llvm::reverse(sortedPostOps))
+    moveBeforePoint(op);
+  for (Operation *op : llvm::reverse(sortedRelated))
+    moveBeforePoint(op);
+  for (Operation *op : llvm::reverse(sortedPreOps))
+    moveBeforePoint(op);
 
   // The last related op is now the insertion point
   rewriter.setInsertionPoint(lastRelatedOp);
@@ -1197,7 +1199,6 @@ static bool isSelfLaneCarriedLoad(stablehlo::DynamicSliceOp dsOp,
     dsSliceSizes[argDim] = dsOp.getSliceSizes()[dsDim];
   }
 
-  auto &affineIndexInfo = info.getAffineIndexInfo();
   bool foundDepIndex = false;
   for (auto [dsStart, dusStart, dsSliceSize, dusSliceSize] :
        llvm::zip_equal(dsStartIndices, store->startIndices, dsSliceSizes,
@@ -1207,7 +1208,7 @@ static bool isSelfLaneCarriedLoad(stablehlo::DynamicSliceOp dsOp,
     }
 
     if (!isDirectlyInvariant(whileOp, dsStart) &&
-        affineIndexInfo.contains(dsStart)) {
+        info.getAffineIndexInfo(dsStart)) {
       foundDepIndex = true;
       if (dsSliceSize != 1) {
         return false;
@@ -3175,8 +3176,6 @@ WhileIsCopySimplify::matchAndRewriteImpl(stablehlo::WhileOp whileOp,
     SmallVector<int64_t> dsInductionVarDims;
   };
 
-  auto &affineIndexInfo = info.getAffineIndexInfo();
-
   for (auto [idx, returnValue] : llvm::enumerate(returnOp.getOperands())) {
     if (whileOp.getResult(idx).getUses().empty()) {
       continue;
@@ -3196,7 +3195,7 @@ WhileIsCopySimplify::matchAndRewriteImpl(stablehlo::WhileOp whileOp,
       DUSHoistPlan plan;
       plan.dusOp = dusOp;
       plan.dusInductionVarDims =
-          getInductionVariableDimension(dusOp, affineIndexInfo, whileOp, info);
+          getInductionVariableDimension(dusOp, whileOp, info);
 
       if (plan.dusInductionVarDims.empty()) {
         // Handle a common non-contiguous copy idiom:
@@ -3253,8 +3252,8 @@ WhileIsCopySimplify::matchAndRewriteImpl(stablehlo::WhileOp whileOp,
             maxVal = std::max(maxVal, v);
           }
 
-          auto indexInductionDims = getInductionVariableDimension(
-              indexSlice, affineIndexInfo, whileOp, info);
+          auto indexInductionDims =
+              getInductionVariableDimension(indexSlice, whileOp, info);
           if (allUniqueAndInBounds && indexInductionDims.size() == 1 &&
               info.canHoistOperationFromLoop(indexSlice.getOperand(),
                                              indexSlice, indexInductionDims)) {
@@ -3288,8 +3287,8 @@ WhileIsCopySimplify::matchAndRewriteImpl(stablehlo::WhileOp whileOp,
                                                 plan.invariantCanBeHoisted)) {
         plan.isInvariantUpdate = true;
       } else {
-        auto updateChainOrNone = extractValidUpdateChain(
-            rewriter, dusOp, whileOp, affineIndexInfo, info);
+        auto updateChainOrNone =
+            extractValidUpdateChain(rewriter, dusOp, whileOp, info);
         if (!updateChainOrNone.has_value() || updateChainOrNone->empty()) {
           allValid = false;
           break;
@@ -3301,8 +3300,8 @@ WhileIsCopySimplify::matchAndRewriteImpl(stablehlo::WhileOp whileOp,
           allValid = false;
           break;
         }
-        plan.dsInductionVarDims = getInductionVariableDimension(
-            plan.dsOp, affineIndexInfo, whileOp, info);
+        plan.dsInductionVarDims =
+            getInductionVariableDimension(plan.dsOp, whileOp, info);
         if (plan.dsInductionVarDims.empty() ||
             !info.canHoistOperationFromLoop(plan.dsOp.getOperand(), plan.dsOp,
                                             plan.dsInductionVarDims)) {
@@ -3513,10 +3512,7 @@ WhileIsCopySimplify::matchAndRewriteImpl(stablehlo::WhileOp whileOp,
 std::optional<SmallVector<Operation *>>
 WhileIsCopySimplify::extractValidUpdateChain(
     PatternRewriter &rewriter, stablehlo::DynamicUpdateSliceOp dusOp,
-    stablehlo::WhileOp whileOp,
-    const llvm::MapVector<Value, WhileLoopInfo::AffineIndexInfo>
-        &affineIndexInfo,
-    WhileLoopInfo &info) const {
+    stablehlo::WhileOp whileOp, WhileLoopInfo &info) const {
   SmallVector<Operation *> updateChain;
   updateChain.push_back(dusOp);
 
@@ -3554,19 +3550,13 @@ bool WhileIsCopySimplify::extractValidUpdateChainInner(
 
 template <typename OpTy>
 SmallVector<int64_t> WhileIsCopySimplify::getInductionVariableDimension(
-    OpTy op,
-    const llvm::MapVector<Value, WhileLoopInfo::AffineIndexInfo>
-        &affineIndexInfo,
-    stablehlo::WhileOp whileOp, WhileLoopInfo &info) const {
-  return getInductionVariableDimension(op.getStartIndices(), affineIndexInfo,
-                                       whileOp, info);
+    OpTy op, stablehlo::WhileOp whileOp, WhileLoopInfo &info) const {
+  return getInductionVariableDimension(op.getStartIndices(), whileOp, info);
 }
 
 SmallVector<int64_t> WhileIsCopySimplify::getInductionVariableDimension(
-    mlir::OperandRange startIndices,
-    const llvm::MapVector<Value, WhileLoopInfo::AffineIndexInfo>
-        &affineIndexInfo,
-    stablehlo::WhileOp whileOp, WhileLoopInfo &info) const {
+    mlir::OperandRange startIndices, stablehlo::WhileOp whileOp,
+    WhileLoopInfo &info) const {
   SmallVector<int64_t> inductionVarDimensions;
 
   for (auto [i, startIndex] : llvm::enumerate(startIndices)) {
@@ -3575,7 +3565,7 @@ SmallVector<int64_t> WhileIsCopySimplify::getInductionVariableDimension(
       continue;
     }
 
-    if (!affineIndexInfo.contains(startIndex)) {
+    if (!info.getAffineIndexInfo(startIndex)) {
       return {};
     }
 
@@ -4641,7 +4631,8 @@ namespace enzyme {
 
 void populateAutoBatchingPassPatterns(RewritePatternSet &patterns,
                                       MLIRContext *ctx,
-                                      AutoBatchingPassPipelineOptions options) {
+                                      AutoBatchingPassPipelineOptions options,
+                                      BlockOpOrder *blockOrder) {
   if (options.enableSliceToBatch) {
     patterns
         .add<SliceToBatch<stablehlo::DotGeneralOp>,
@@ -4656,7 +4647,7 @@ void populateAutoBatchingPassPatterns(RewritePatternSet &patterns,
              SliceToBatch<stablehlo::ScatterOp>,
              SliceToBatchWithReshapeLikeCheck<stablehlo::BroadcastInDimOp>,
              SliceToBatchWithReshapeLikeCheck<stablehlo::TransposeOp>,
-             SliceToBatchElementwise>(ctx);
+             SliceToBatchElementwise>(ctx, PatternBenefit(1), blockOrder);
   }
 
   if (options.enableConcatInsertDimToBatch) {
