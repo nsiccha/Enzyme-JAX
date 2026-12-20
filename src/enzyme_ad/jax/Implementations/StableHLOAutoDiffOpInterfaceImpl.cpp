@@ -6783,6 +6783,9 @@ void mlir::enzyme::registerStableHLODialectAutoDiffInterface(
     PadOp::attachInterface<SHLOPadOpBatchInterface>(*context);
 
     ScatterOp::attachInterface<SHLOScatterOpBatchInterface>(*context);
+    TriangularSolveOp::attachInterface<
+        LeadingBatchOpInterface<TriangularSolveOp>>(*context);
+    CholeskyOp::attachInterface<LeadingBatchOpInterface<CholeskyOp>>(*context);
 
     AddOp::attachInterface<StablehloAddSimplifyMathInterface>(*context);
     SubtractOp::attachInterface<StablehloSubSimplifyMathInterface>(*context);
