@@ -16317,7 +16317,6 @@ sliceDotGeneralHelper(stablehlo::DotGeneralOp dot, ArrayRef<int64_t> starts,
   auto dimensionNumbers = dot.getDotDimensionNumbers();
 
   size_t residx = 0;
-  SmallVector<int64_t> resShape;
   for (auto &&[lhs, rhs] :
        llvm::zip(dimensionNumbers.getLhsBatchingDimensions(),
                  dimensionNumbers.getRhsBatchingDimensions())) {
@@ -16328,7 +16327,6 @@ sliceDotGeneralHelper(stablehlo::DotGeneralOp dot, ArrayRef<int64_t> starts,
     rhs_lb[rhs] = starts[residx];
     rhs_ub[rhs] = limits[residx];
     rhs_step[rhs] = strides[residx];
-    resShape.push_back((limits[residx] - starts[residx]) / strides[residx]);
     residx++;
   }
 
@@ -16342,7 +16340,6 @@ sliceDotGeneralHelper(stablehlo::DotGeneralOp dot, ArrayRef<int64_t> starts,
     lhs_lb[i] = starts[residx];
     lhs_ub[i] = limits[residx];
     lhs_step[i] = strides[residx];
-    resShape.push_back((limits[residx] - starts[residx]) / strides[residx]);
     residx++;
   }
 
@@ -16356,11 +16353,15 @@ sliceDotGeneralHelper(stablehlo::DotGeneralOp dot, ArrayRef<int64_t> starts,
     rhs_lb[i] = starts[residx];
     rhs_ub[i] = limits[residx];
     rhs_step[i] = strides[residx];
-    resShape.push_back((limits[residx] - starts[residx]) / strides[residx]);
     residx++;
   }
 
   assert(residx == dot.getType().getShape().size());
+
+  // The result is shaped like the same slice of the unsliced dot_general.
+  SmallVector<int64_t> resShape;
+  for (auto &&[start, limit, stride] : llvm::zip(starts, limits, strides))
+    resShape.push_back((limit - start + stride - 1) / stride);
 
   auto lhs2 = stablehlo::SliceOp::create(rewriter, dot.getLoc(), dot.getLhs(),
                                          lhs_lb, lhs_ub, lhs_step);
