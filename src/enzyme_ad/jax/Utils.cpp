@@ -1546,6 +1546,49 @@ TypedAttr createAttrFromValue<APInt>(MLIRContext *ctx, Type elemType,
   return nullptr;
 }
 
+// Wide enough to hold any sum or product of two 64-bit integers.
+constexpr unsigned kProgressionBits = 192;
+
+// The integer value a tensor element of type `attr.getType()` holds.
+APInt getWideElement(TypedAttr attr) {
+  auto intAttr = cast<IntegerAttr>(attr);
+  auto type = cast<IntegerType>(intAttr.getType());
+  if (type.isUnsignedInteger() || type.getWidth() == 1)
+    return intAttr.getValue().zext(kProgressionBits);
+  return intAttr.getValue().sext(kProgressionBits);
+}
+
+// The start or the scale of an integer progression, which users read as signed
+// whatever the element type is.
+APInt getWideCoefficient(TypedAttr attr) {
+  return cast<IntegerAttr>(attr).getValue().sext(kProgressionBits);
+}
+
+// Describes in `result` the integers `start + scale * i` along its dimension of
+// `extent` positions, as elements of `elemType`. Users take bounds, intervals
+// and strides from the description, so this fails unless it holds without
+// wrapping around, with the coefficients read as signed.
+bool setIntegerProgression(IotaLikeTensor &result, Type elemType,
+                           const APInt &start, const APInt &scale,
+                           int64_t extent) {
+  auto type = dyn_cast<IntegerType>(elemType);
+  if (!type || type.getWidth() > 64 || extent < 0)
+    return false;
+  unsigned width = type.getWidth();
+  bool isUnsigned = type.isUnsignedInteger() || width == 1;
+  APInt last = start;
+  if (extent > 1)
+    last += scale * APInt(kProgressionBits, extent - 1);
+  for (const APInt &value : {start, last})
+    if (!value.isSignedIntN(width) || (isUnsigned && value.isNegative()))
+      return false;
+  if (!scale.isSignedIntN(width))
+    return false;
+  result.start = IntegerAttr::get(type, start.trunc(width));
+  result.scale = IntegerAttr::get(type, scale.trunc(width));
+  return true;
+}
+
 template <typename T>
 std::optional<IotaLikeTensor>
 detectIotaLikeTensorImpl(DenseElementsAttr denseAttr) {
@@ -1603,7 +1646,14 @@ detectIotaLikeTensorImpl(DenseElementsAttr denseAttr) {
       TypedAttr scaleAttr = createAttrFromValue(
           ctx, elemType,
           detectedScale.value_or(getOneValue(detectedStart.value())));
-      return IotaLikeTensor{startAttr, dim, scaleAttr, constType};
+      IotaLikeTensor result{startAttr, dim, scaleAttr, constType};
+      // The elements were compared modulo the width of their type.
+      if (isa<IntegerType>(elemType) &&
+          !setIntegerProgression(result, elemType,
+                                 getWideCoefficient(startAttr),
+                                 getWideCoefficient(scaleAttr), shape[dim]))
+        continue;
+      return result;
     }
   }
 
@@ -2174,7 +2224,14 @@ std::optional<IotaLikeTensor> detectIotaLikeTensor(mlir::Value tensor) {
                 auto elemType = iotaType.getElementType();
                 TypedAttr zeroAttr = createAttrFromDouble(ctx, elemType, 0.0);
                 TypedAttr oneAttr = createAttrFromDouble(ctx, elemType, 1.0);
-                return IotaLikeTensor{zeroAttr, iotaDim, oneAttr, iotaType};
+                IotaLikeTensor iota{zeroAttr, iotaDim, oneAttr, iotaType};
+                if (isa<IntegerType>(elemType) &&
+                    !setIntegerProgression(iota, elemType,
+                                           APInt(kProgressionBits, 0),
+                                           APInt(kProgressionBits, 1),
+                                           iotaType.getDimSize(iotaDim)))
+                  return std::nullopt;
+                return iota;
               })
           .Case<stablehlo::ConstantOp>(
               [&](auto constantOp) -> std::optional<IotaLikeTensor> {
@@ -2190,6 +2247,9 @@ std::optional<IotaLikeTensor> detectIotaLikeTensor(mlir::Value tensor) {
     return std::nullopt;
   result = *baseCaseResult;
 
+  // Every step below keeps the number of positions of the progression.
+  int64_t extent = result.tensorType.getDimSize(result.dimension);
+
   // traverse the chain in reverse order
   for (int64_t i = chain.size() - 2; i >= 0; i--) {
     auto item = chain[i];
@@ -2200,6 +2260,14 @@ std::optional<IotaLikeTensor> detectIotaLikeTensor(mlir::Value tensor) {
               auto newElemType =
                   cast<TensorType>(item.op->getResult(0).getType())
                       .getElementType();
+              if (isa<IntegerType>(newElemType)) {
+                // Truncating a progression of fractions does not give one.
+                if (!isa<IntegerAttr>(result.start))
+                  return false;
+                return setIntegerProgression(
+                    result, newElemType, getWideCoefficient(result.start),
+                    getWideCoefficient(result.scale), extent);
+              }
               auto startVal = getDoubleFromAttr(result.start);
               auto scaleVal = getDoubleFromAttr(result.scale);
               if (!startVal || !scaleVal)
@@ -2263,11 +2331,19 @@ std::optional<IotaLikeTensor> detectIotaLikeTensor(mlir::Value tensor) {
                   result.dimension <
                       static_cast<int64_t>(broadcastDims.size())) {
                 result.dimension = broadcastDims[result.dimension];
-                return true;
+                // A single position is repeated, not continued.
+                return broadcastOp.getType().getDimSize(result.dimension) ==
+                       extent;
               }
               return false;
             })
             .Case<stablehlo::AddOp>([&](auto) {
+              if (isa<IntegerAttr>(result.start))
+                return setIntegerProgression(result, result.start.getType(),
+                                             getWideCoefficient(result.start) +
+                                                 getWideElement(item.offset),
+                                             getWideCoefficient(result.scale),
+                                             extent);
               auto startVal = getDoubleFromAttr(result.start);
               auto offsetVal = getDoubleFromAttr(item.offset);
               if (!startVal || !offsetVal)
@@ -2278,6 +2354,18 @@ std::optional<IotaLikeTensor> detectIotaLikeTensor(mlir::Value tensor) {
               return true;
             })
             .Case<stablehlo::SubtractOp>([&](auto) {
+              if (isa<IntegerAttr>(result.start)) {
+                APInt start = getWideCoefficient(result.start) -
+                              getWideElement(item.offset);
+                APInt scale = getWideCoefficient(result.scale);
+                // c - (start + scale * i) = (c - start) + (-scale) * i
+                if (item.constantLhs) {
+                  start.negate();
+                  scale.negate();
+                }
+                return setIntegerProgression(result, result.start.getType(),
+                                             start, scale, extent);
+              }
               auto startVal = getDoubleFromAttr(result.start);
               auto scaleVal = getDoubleFromAttr(result.scale);
               auto offsetVal = getDoubleFromAttr(item.offset);
@@ -2296,6 +2384,11 @@ std::optional<IotaLikeTensor> detectIotaLikeTensor(mlir::Value tensor) {
               return true;
             })
             .Case<stablehlo::NegOp>([&](auto) {
+              if (isa<IntegerAttr>(result.start))
+                return setIntegerProgression(result, result.start.getType(),
+                                             -getWideCoefficient(result.start),
+                                             -getWideCoefficient(result.scale),
+                                             extent);
               auto startVal = getDoubleFromAttr(result.start);
               auto scaleVal = getDoubleFromAttr(result.scale);
               if (!startVal || !scaleVal)
@@ -2306,6 +2399,13 @@ std::optional<IotaLikeTensor> detectIotaLikeTensor(mlir::Value tensor) {
               return true;
             })
             .Case<stablehlo::MulOp>([&](auto) {
+              if (isa<IntegerAttr>(result.start)) {
+                APInt factor = getWideElement(item.scale);
+                return setIntegerProgression(
+                    result, result.start.getType(),
+                    getWideCoefficient(result.start) * factor,
+                    getWideCoefficient(result.scale) * factor, extent);
+              }
               auto startVal = getDoubleFromAttr(result.start);
               auto scaleVal = getDoubleFromAttr(result.scale);
               auto mulVal = getDoubleFromAttr(item.scale);

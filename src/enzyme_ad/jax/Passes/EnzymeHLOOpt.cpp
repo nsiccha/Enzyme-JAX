@@ -11348,6 +11348,7 @@ struct BroadcastInDimSimplify
   }
 };
 
+// The least and greatest elements of a floating-point iota-like tensor.
 static bool getIotaLikeBounds(const enzyme::IotaLikeTensor &iotaLike,
                               double &min_offset, double &max_offset) {
   auto startOpt = enzyme::getDoubleFromAttr(iotaLike.start);
@@ -11367,6 +11368,23 @@ static bool getIotaLikeBounds(const enzyme::IotaLikeTensor &iotaLike,
   min_offset = std::min(offset1, offset2);
   max_offset = std::max(offset1, offset2);
   return true;
+}
+
+// The least and greatest elements of an integer iota-like tensor. They are
+// exact: `double` rounds integers above 2^53.
+static std::pair<llvm::APSInt, llvm::APSInt>
+getIntegerIotaLikeBounds(const enzyme::IotaLikeTensor &iotaLike) {
+  auto elemType = cast<IntegerType>(iotaLike.tensorType.getElementType());
+  APInt start = cast<IntegerAttr>(iotaLike.start).getValue();
+  APInt scale = cast<IntegerAttr>(iotaLike.scale).getValue();
+  int64_t extent = iotaLike.tensorType.getDimSize(iotaLike.dimension);
+  // The progression does not wrap, so neither does its last element.
+  APInt last = start;
+  if (extent > 1)
+    last += scale * APInt(64, extent - 1).zextOrTrunc(elemType.getWidth());
+  llvm::APSInt first(start, elemType.isUnsignedInteger());
+  llvm::APSInt end(last, elemType.isUnsignedInteger());
+  return {std::min(first, end), std::max(first, end)};
 }
 
 template <typename OpTy>
@@ -11389,42 +11407,33 @@ struct MinMaxIotaConstSimplify
     Value iotaVal = lhsIota ? lhs : rhs;
     Value cst = lhsIota ? rhs : lhs;
 
+    // `below` and `above`: the constant is at most the least, or at least the
+    // greatest, element of the progression.
+    bool below, above;
     APInt cstAPInt;
     APFloat cstAPFloat(0.0);
-    double cstF;
     if (matchPattern(cst, m_ConstantInt(&cstAPInt))) {
-      cstF = cstAPInt.getSExtValue();
+      auto [lo, hi] = getIntegerIotaLikeBounds(iotaLike);
+      llvm::APSInt cstInt(cstAPInt, lo.isUnsigned());
+      below = cstInt <= lo;
+      above = cstInt >= hi;
     } else if (matchPattern(cst, m_ConstantFloat(&cstAPFloat))) {
-      cstF = cstAPFloat.convertToDouble();
+      double cstF = cstAPFloat.convertToDouble();
+      double lo, hi;
+      if (!getIotaLikeBounds(iotaLike, lo, hi))
+        return failure();
+      below = cstF <= lo;
+      above = cstF >= hi;
     } else {
       return failure();
     }
-
-    double min_offset, max_offset;
-    if (!getIotaLikeBounds(iotaLike, min_offset, max_offset))
+    if (!below && !above)
       return failure();
 
-    if (std::is_same_v<OpTy, stablehlo::MaxOp>) {
-      if (cstF <= min_offset) {
-        rewriter.replaceOp(op, iotaVal);
-        return success();
-      }
-      if (cstF >= max_offset) {
-        rewriter.replaceOp(op, cst);
-        return success();
-      }
-    } else {
-      if (cstF <= min_offset) {
-        rewriter.replaceOp(op, cst);
-        return success();
-      }
-      if (cstF >= max_offset) {
-        rewriter.replaceOp(op, iotaVal);
-        return success();
-      }
-    }
-
-    return failure();
+    // Equal to both, the constant is every element of the progression.
+    bool isMax = std::is_same_v<OpTy, stablehlo::MaxOp>;
+    rewriter.replaceOp(op, below == isMax ? iotaVal : cst);
+    return success();
   }
 };
 
@@ -11527,27 +11536,54 @@ struct ReduceMinMaxIotaLike
     if (!iotaLike)
       return rewriter.notifyMatchFailure(op, "input is not iota-like");
 
+    Type elemType = inputType.getElementType();
+    SplatElementsAttr initAttr;
+    bool constantInit =
+        matchPattern(op.getInitValues()[0], m_Constant(&initAttr));
+
+    if (auto intType = dyn_cast<IntegerType>(elemType)) {
+      auto [lo, hi] = getIntegerIotaLikeBounds(*iotaLike);
+      std::optional<llvm::APSInt> initVal;
+      if (constantInit)
+        initVal = llvm::APSInt(initAttr.getSplatValue<APInt>(),
+                               intType.isUnsignedInteger());
+      return fold<llvm::APSInt>(op, rewriter, *iotaLike, isMax, lo, hi, initVal,
+                                [&](const llvm::APSInt &v) -> TypedAttr {
+                                  return IntegerAttr::get(intType, v);
+                                });
+    }
+
     double lo, hi;
     if (!getIotaLikeBounds(*iotaLike, lo, hi) || !std::isfinite(lo) ||
         !std::isfinite(hi))
       return rewriter.notifyMatchFailure(op, "unknown iota bounds");
-
-    Type elemType = inputType.getElementType();
-    MLIRContext *ctx = op.getContext();
-    Location loc = op.getLoc();
-    Value init = op.getInitValues()[0];
-
     std::optional<double> initVal;
-    SplatElementsAttr initAttr;
-    if (matchPattern(init, m_Constant(&initAttr))) {
+    if (constantInit) {
       initVal = enzyme::getDoubleFromAttr(initAttr.getSplatValue<TypedAttr>());
       // A NaN init propagates through max/min; leave that to the runtime.
       if (initVal && std::isnan(*initVal))
         initVal = std::nullopt;
     }
+    return fold<double>(
+        op, rewriter, *iotaLike, isMax, lo, hi, initVal, [&](double v) {
+          return enzyme::createAttrFromDouble(op.getContext(), elemType, v);
+        });
+  }
 
-    auto splatConstant = [&](double v) -> Value {
-      TypedAttr attr = enzyme::createAttrFromDouble(ctx, elemType, v);
+private:
+  // Folds `op` over the progression `iotaLike` with elements in `[lo, hi]`,
+  // `initVal` being the init value when it is known.
+  template <typename T>
+  LogicalResult fold(stablehlo::ReduceOp op, PatternRewriter &rewriter,
+                     const enzyme::IotaLikeTensor &iotaLike, bool isMax,
+                     const T &lo, const T &hi, const std::optional<T> &initVal,
+                     llvm::function_ref<TypedAttr(const T &)> toAttr) const {
+    auto dims = op.getDimensions();
+    auto resultType = cast<RankedTensorType>(op.getResult(0).getType());
+    Location loc = op.getLoc();
+    Value init = op.getInitValues()[0];
+
+    auto splatConstant = [&](TypedAttr attr) -> Value {
       return stablehlo::ConstantOp::create(
           rewriter, loc, SplatElementsAttr::get(resultType, attr));
     };
@@ -11563,44 +11599,38 @@ struct ReduceMinMaxIotaLike
       return stablehlo::MinOp::create(rewriter, loc, a, b);
     };
 
-    if (llvm::is_contained(dims, iotaLike->dimension)) {
-      double bound = isMax ? hi : lo;
+    if (llvm::is_contained(dims, iotaLike.dimension)) {
+      T bound = isMax ? hi : lo;
       if (initVal) {
-        double v =
-            isMax ? std::max(*initVal, bound) : std::min(*initVal, bound);
-        rewriter.replaceOp(op, splatConstant(v));
+        T v = isMax ? std::max(*initVal, bound) : std::min(*initVal, bound);
+        rewriter.replaceOp(op, splatConstant(toAttr(v)));
         return success();
       }
-      Value boundCst = splatConstant(bound);
+      Value boundCst = splatConstant(toAttr(bound));
       Value bcastInit = broadcastInit();
       rewriter.replaceOp(op, combine(bcastInit, boundCst));
       return success();
     }
 
     // The iota dimension survives the reduction; find its index in the result.
-    int64_t newDim = iotaLike->dimension;
+    int64_t newDim = iotaLike.dimension;
     for (int64_t d : dims)
-      if (d < iotaLike->dimension)
+      if (d < iotaLike.dimension)
         newDim--;
 
     // init dominates the whole progression: the result is a splat of init.
     if (initVal && (isMax ? *initVal >= hi : *initVal <= lo)) {
-      rewriter.replaceOp(op, splatConstant(*initVal));
+      rewriter.replaceOp(op, splatConstant(toAttr(*initVal)));
       return success();
     }
 
-    auto startVal = enzyme::getDoubleFromAttr(iotaLike->start);
-    auto scaleVal = enzyme::getDoubleFromAttr(iotaLike->scale);
-    if (!startVal || !scaleVal)
-      return rewriter.notifyMatchFailure(op, "unknown iota start/scale");
-
     Value result = stablehlo::IotaOp::create(rewriter, loc, resultType, newDim);
-    if (*scaleVal != 1.0)
+    if (!enzyme::isOneAttr(iotaLike.scale))
       result = stablehlo::MulOp::create(rewriter, loc, result,
-                                        splatConstant(*scaleVal));
-    if (*startVal != 0.0)
+                                        splatConstant(iotaLike.scale));
+    if (!enzyme::isZeroAttr(iotaLike.start))
       result = stablehlo::AddOp::create(rewriter, loc, result,
-                                        splatConstant(*startVal));
+                                        splatConstant(iotaLike.start));
 
     // init never dominates: the progression is the result.
     bool initIrrelevant = initVal && (isMax ? *initVal <= lo : *initVal >= hi);
