@@ -220,6 +220,59 @@ def loop_reference(x):
     return x
 
 
+def gradient(generic):
+    # d/dx x^3 by reverse mode, which leaves caches of x for JAX's AD to meet.
+    call = fwddiff(
+        "cube",
+        "%x, %one",
+        "tensor<f64>, tensor<f64>",
+        "tensor<f64>",
+        generic,
+        op="autodiff",
+    )
+    return f"""module {{{CUBE}
+  func.func @main(%x: tensor<f64>) -> tensor<f64> {{
+    %one = stablehlo.constant dense<1.0> : tensor<f64>
+    %g = {call}
+    return %g : tensor<f64>
+  }}
+}}"""
+
+
+def loop_gradient(generic):
+    # Square y three times, so d/dx x^8.
+    call = fwddiff(
+        "power8",
+        "%x, %one",
+        "tensor<f64>, tensor<f64>",
+        "tensor<f64>",
+        generic,
+        op="autodiff",
+    )
+    return f"""module {{
+  func.func private @power8(%x: tensor<f64>) -> tensor<f64> {{
+    %zero = stablehlo.constant dense<0> : tensor<i64>
+    %step = stablehlo.constant dense<1> : tensor<i64>
+    %trips = stablehlo.constant dense<3> : tensor<i64>
+    %r:2 = stablehlo.while(%i = %zero, %y = %x) : tensor<i64>, tensor<f64>
+      cond {{
+        %p = stablehlo.compare LT, %i, %trips : (tensor<i64>, tensor<i64>) -> tensor<i1>
+        stablehlo.return %p : tensor<i1>
+      }} do {{
+        %j = stablehlo.add %i, %step : tensor<i64>
+        %y2 = stablehlo.multiply %y, %y : tensor<f64>
+        stablehlo.return %j, %y2 : tensor<i64>, tensor<f64>
+      }}
+    return %r#1 : tensor<f64>
+  }}
+  func.func @main(%x: tensor<f64>) -> tensor<f64> {{
+    %one = stablehlo.constant dense<1.0> : tensor<f64>
+    %g = {call}
+    return %g : tensor<f64>
+  }}
+}}"""
+
+
 def escape_gradient(generic):
     # Square y until it reaches 1000. How many steps that takes is only known
     # once the loop has run, so its gradient replays the loop from snapshots,
@@ -264,6 +317,8 @@ SCALAR_CASES = (
         loop_reference,
         jax.grad(loop_reference),
     ),
+    ("gradient", gradient, lambda x: 3 * x * x, lambda x: 6 * x),
+    ("loop_gradient", loop_gradient, lambda x: 8 * x**7, lambda x: 56 * x**6),
 )
 
 
@@ -299,10 +354,15 @@ class EnzymeDialect(absltest.TestCase):
             for kwargs in ({}, {"passes": ""}):
                 with self.subTest(generic=generic, **kwargs):
                     source = escape_gradient(generic)
-                    result = jax.jit(lambda a: hlo_call(a, source=source, **kwargs)[0])(
-                        x
-                    )
+
+                    def f(a):
+                        return hlo_call(a, source=source, **kwargs)[0]
+
+                    result, tangent = jax.jit(
+                        lambda a: jax.jvp(f, (a,), (jnp.asarray(2.0),))
+                    )(x)
                     np.testing.assert_allclose(result, 8 * x**7, rtol=1e-14)
+                    np.testing.assert_allclose(tangent, 112 * x**6, rtol=1e-14)
 
     def test_batched_derivative(self):
         v = jnp.asarray([1.0, 2.0])
@@ -360,10 +420,16 @@ class EnzymeDialect(absltest.TestCase):
   }
 }"""
         self.assertEqual(_with_enzyme_lowering(plain, "canonicalize"), "canonicalize")
-        self.assertNotEqual(
-            _with_enzyme_lowering(stop_gradient(False), "canonicalize"),
-            "canonicalize",
-        )
+
+    def test_ignore_derivatives_outlives_the_users_pipeline(self):
+        # JAX's AD runs within the user's pipeline and has to see it.
+        from enzyme_ad.jax.primitives import _with_enzyme_lowering
+
+        before, after = _with_enzyme_lowering(
+            stop_gradient(False), "canonicalize-user"
+        ).split("canonicalize-user")
+        self.assertNotIn("remove-unnecessary-enzyme-ops", before)
+        self.assertIn("remove-unnecessary-enzyme-ops", after)
 
 
 if __name__ == "__main__":

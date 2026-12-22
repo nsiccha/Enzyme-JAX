@@ -360,7 +360,13 @@ def _with_enzyme_lowering(source, pipeline):
     """Lower the Enzyme operations of imported HLO around `pipeline`."""
     if not (isinstance(source, str) and _uses_enzyme_dialect(source)):
         return pipeline
-    passes = [_HLO_ENZYME_BEFORE] + ([pipeline] if pipeline else [])
+    passes = [_HLO_ENZYME_BEFORE]
+    # JAX's AD cannot differentiate the caches that lowering an enzyme.autodiff
+    # leaves behind. The pass that removes them removes ignore_derivatives too.
+    if "enzyme.ignore_derivatives" not in source:
+        passes.append("remove-unnecessary-enzyme-ops")
+    if pipeline:
+        passes.append(pipeline)
     return ",".join(passes + [_LOWER_AD_OPS])
 
 
