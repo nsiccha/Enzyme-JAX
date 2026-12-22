@@ -15422,6 +15422,13 @@ struct ConcatReduce
       bool same = true;
       for (auto [v, reduce] : llvm::zip(concat.getOperands(), reduces)) {
         auto type = cast<RankedTensorType>(reduce.getType(0));
+        // The results can differ in rank: a reshape on one operand can hide a
+        // unit dimension that another reduction keeps. An empty result has no
+        // rows to count.
+        if (type.getRank() != e || type.getShape()[i] == 0) {
+          same = false;
+          break;
+        }
         for (int64_t d = 0; d < e; d++)
           if (d != i && type.getShape()[d] != resultType.getShape()[d])
             same = false;
