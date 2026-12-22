@@ -1634,35 +1634,34 @@ constexpr unsigned kProgressionBits = 192;
 // The integer value a tensor element of type `attr.getType()` holds.
 APInt getWideElement(TypedAttr attr) {
   auto intAttr = cast<IntegerAttr>(attr);
-  auto type = cast<IntegerType>(intAttr.getType());
-  if (type.isUnsignedInteger() || type.getWidth() == 1)
+  if (cast<IntegerType>(intAttr.getType()).isUnsignedInteger())
     return intAttr.getValue().zext(kProgressionBits);
   return intAttr.getValue().sext(kProgressionBits);
 }
 
-// The start or the scale of an integer progression, which users read as signed
-// whatever the element type is.
+// The start or scale of an integer progression, which is signed whatever the
+// element type is.
 APInt getWideCoefficient(TypedAttr attr) {
   return cast<IntegerAttr>(attr).getValue().sext(kProgressionBits);
 }
 
-// Describes in `result` the integers `start + scale * i` along its dimension of
-// `extent` positions, as elements of `elemType`. Users take bounds, intervals
-// and strides from the description, so this fails unless it holds without
-// wrapping around, with the coefficients read as signed.
+// Sets the coefficients of `result` to the progression `start + scale * i` over
+// `extent` positions, as elements of `elemType`. Returns false unless the
+// coefficients fit when read as signed and no element wraps around. Booleans
+// are not numbers, so there is no progression of them.
 bool setIntegerProgression(IotaLikeTensor &result, Type elemType,
                            const APInt &start, const APInt &scale,
                            int64_t extent) {
   auto type = dyn_cast<IntegerType>(elemType);
-  if (!type || type.getWidth() > 64 || extent < 0)
+  if (!type || type.getWidth() == 1 || type.getWidth() > 64 || extent < 0)
     return false;
   unsigned width = type.getWidth();
-  bool isUnsigned = type.isUnsignedInteger() || width == 1;
   APInt last = start;
   if (extent > 1)
     last += scale * APInt(kProgressionBits, extent - 1);
   for (const APInt &value : {start, last})
-    if (!value.isSignedIntN(width) || (isUnsigned && value.isNegative()))
+    if (!value.isSignedIntN(width) ||
+        (type.isUnsignedInteger() && value.isNegative()))
       return false;
   if (!scale.isSignedIntN(width))
     return false;
@@ -2329,7 +2328,6 @@ std::optional<IotaLikeTensor> detectIotaLikeTensor(mlir::Value tensor) {
     return std::nullopt;
   result = *baseCaseResult;
 
-  // Every step below keeps the number of positions of the progression.
   int64_t extent = result.tensorType.getDimSize(result.dimension);
 
   // traverse the chain in reverse order

@@ -4,7 +4,7 @@
 // RUN: stablehlo-translate --interpret --allow-unregistered-dialect %s
 
 // An integer tensor is iota-like only if `start + scale * i` gives its elements
-// without wrapping around: users take the bounds of the progression from it.
+// without wrapping around.
 
 // The identity of a running maximum next to its first value. The step between
 // them only fits i64 modulo 2^64.
@@ -82,6 +82,19 @@ func.func @reduce_max_expanded() -> tensor<i64> {
 }
 // CHECK-LABEL: func.func @reduce_max_expanded
 // CHECK: stablehlo.reduce
+
+// All false: `true` is the greater boolean although it is -1 as a signed i1.
+func.func @max_boolean() -> tensor<4xi1> {
+  %iota = stablehlo.iota dim = 0 : tensor<4xi64>
+  %zero = stablehlo.constant dense<0> : tensor<4xi64>
+  %true = stablehlo.constant dense<true> : tensor<4xi1>
+  %0 = stablehlo.multiply %iota, %zero : tensor<4xi64>
+  %1 = stablehlo.convert %0 : (tensor<4xi64>) -> tensor<4xi1>
+  %2 = stablehlo.maximum %1, %true : tensor<4xi1>
+  return %2 : tensor<4xi1>
+}
+// CHECK-LABEL: func.func @max_boolean
+// CHECK: stablehlo.maximum
 
 // 2^53 + i against 2^53 + 1, which `double` rounds to 2^53.
 func.func @max_above_double_precision() -> tensor<4xi64> {
@@ -171,5 +184,7 @@ func.func @main() {
   check.expect_eq_const %r10, dense<[3, 1, -1, -3]> : tensor<4xi64>
   %r11 = func.call @reduce_max_unsigned() : () -> tensor<ui8>
   check.expect_eq_const %r11, dense<103> : tensor<ui8>
+  %r12 = func.call @max_boolean() : () -> tensor<4xi1>
+  check.expect_eq_const %r12, dense<true> : tensor<4xi1>
   return
 }

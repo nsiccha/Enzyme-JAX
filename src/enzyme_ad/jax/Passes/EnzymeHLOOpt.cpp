@@ -11956,8 +11956,7 @@ static bool getIotaLikeBounds(const enzyme::IotaLikeTensor &iotaLike,
   return true;
 }
 
-// The least and greatest elements of an integer iota-like tensor. They are
-// exact: `double` rounds integers above 2^53.
+// The exact least and greatest elements of an integer iota-like tensor.
 static std::pair<llvm::APSInt, llvm::APSInt>
 getIntegerIotaLikeBounds(const enzyme::IotaLikeTensor &iotaLike) {
   auto elemType = cast<IntegerType>(iotaLike.tensorType.getElementType());
