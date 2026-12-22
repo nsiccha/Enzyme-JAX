@@ -1010,25 +1010,6 @@ NonNegativeResultAnalysis::State NonNegativeResultAnalysis::localGuaranteed(
     }
   }
 
-  if (auto clampOp = dyn_cast<stablehlo::ClampOp>(op)) {
-    // Clamp is non-negative if the min operand is non-negative
-    auto operand = clampOp.getMin();
-
-    {
-      auto found = valueCache.find(operand);
-      if (found != valueCache.end()) {
-        if (found->second) {
-          return State::GUARANTEED;
-        } else {
-          return State::NOTGUARANTEED;
-        }
-      }
-    }
-
-    localtodo.push_back(operand);
-    return State::PENDING;
-  }
-
   if (auto logisticOp = dyn_cast<stablehlo::LogisticOp>(op)) {
     // Logistic is always non-negative for real numbers
     auto eltype = cast<RankedTensorType>(logisticOp.getType()).getElementType();
@@ -1046,6 +1027,11 @@ NonNegativeResultAnalysis::State NonNegativeResultAnalysis::localGuaranteed(
     // All non-negative operations that produce a non-negative result
     recursiveCheck = true;
     operandsToCheck.append(op->getOperands().begin(), op->getOperands().end());
+  } else if (auto clampOp = dyn_cast<stablehlo::ClampOp>(op)) {
+    // The upper bound is the result when it is less than the lower bound.
+    recursiveCheck = true;
+    operandsToCheck.push_back(clampOp.getMin());
+    operandsToCheck.push_back(clampOp.getMax());
   } else if (isa<stablehlo::SelectOp>(op)) {
     recursiveCheck = true;
     operandsToCheck.push_back(op->getOperand(1));
