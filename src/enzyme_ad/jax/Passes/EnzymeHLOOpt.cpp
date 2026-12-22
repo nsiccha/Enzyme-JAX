@@ -15246,9 +15246,11 @@ struct DotTranspose
   }
 };
 
-// Optimize reduce(max/min, a * b) where a or b is a positive scalar
-// If a > 0, then max(a*b1, a*b2, ...) = a * max(b1, b2, ...)
-// Same for min with positive scalars
+// Rewrites the maximum of a * b, starting from init, to
+// max(init, a * reduce_max(b, -inf)) for a non-negative scalar a, and the
+// minimum likewise with +inf. The outer max/min is omitted when init is that
+// infinity. Integers are left alone: their products can wrap around, which
+// does not preserve the order.
 struct ReduceMaxMinMulPositiveScalar
     : public CheckedOpRewritePattern<stablehlo::ReduceOp,
                                      ReduceMaxMinMulPositiveScalar> {
@@ -15271,8 +15273,25 @@ struct ReduceMaxMinMulPositiveScalar
       return rewriter.notifyMatchFailure(
           op, "only max and min reductions are supported for this pattern");
     }
+    bool isMax = checkCommonReduce.kind == stablehlo::ReduceOpKind::Max;
 
     Value input = op.getInputs()[0];
+    auto inputType = cast<RankedTensorType>(input.getType());
+    auto resultType = cast<RankedTensorType>(op.getResult(0).getType());
+    auto floatType = dyn_cast<FloatType>(inputType.getElementType());
+    if (!floatType || floatType != resultType.getElementType()) {
+      return rewriter.notifyMatchFailure(
+          op, "only reductions within one float type are supported");
+    }
+
+    Value init = op.getInitValues()[0];
+    bool initIsIdentity =
+        matchPattern(init, isMax ? m_NegInfFloat() : m_PosInfFloat());
+    if (!initIsIdentity &&
+        !APFloat::semanticsHasInf(floatType.getFloatSemantics())) {
+      return rewriter.notifyMatchFailure(op, "element type has no infinity");
+    }
+
     if (!llvm::hasSingleElement(input.getUsers())) {
       return rewriter.notifyMatchFailure(op, "multiple users of input");
     }
@@ -15295,16 +15314,7 @@ struct ReduceMaxMinMulPositiveScalar
       if (!stablehlo::isScalarValue(v))
         return false;
 
-      // Now check if it's guaranteed non-negative and positive
-      // We need to check the original scalar value, not the broadcasted one
-      if (guaranteedNonNegativeResult(v, rewriter)) {
-        // For strict positivity, check if it's guaranteed to be > 0
-        // For now, we accept non-negative which includes zero
-        // This is still correct for max/min but could potentially
-        // multiply by zero which doesn't break correctness
-        return true;
-      }
-      return false;
+      return guaranteedNonNegativeResult(v, rewriter);
     };
 
     if (isPositiveScalar(lhs)) {
@@ -15318,6 +15328,18 @@ struct ReduceMaxMinMulPositiveScalar
           op, "neither operand is a positive scalar");
     }
 
+    // 0 * inf is NaN, so a factor that can be zero must not meet the infinity
+    // that a reduction over no elements returns.
+    SplatElementsAttr scalarAttr;
+    if (matchPattern(scalarOperand, m_Constant(&scalarAttr))) {
+      if (!scalarAttr.getSplatValue<APFloat>().isFiniteNonZero())
+        return rewriter.notifyMatchFailure(op, "factor is zero or not finite");
+    } else if (llvm::any_of(op.getDimensions(), [&](int64_t dim) {
+                 return inputType.getDimSize(dim) == 0;
+               })) {
+      return rewriter.notifyMatchFailure(op, "no elements are reduced");
+    }
+
     // Get the scalar value to multiply the result with
     Value scalar = stablehlo::getScalarValue(scalarOperand, rewriter);
     if (!scalar) {
@@ -15326,7 +15348,6 @@ struct ReduceMaxMinMulPositiveScalar
 
     // Create new reduce op on the non-scalar operand
     // First we need to make sure the otherOperand has the right shape
-    auto inputType = cast<RankedTensorType>(input.getType());
     auto otherType = cast<RankedTensorType>(otherOperand.getType());
 
     // If otherOperand doesn't match the input shape, we need to broadcast it
@@ -15340,14 +15361,26 @@ struct ReduceMaxMinMulPositiveScalar
           op, "shape mismatch between operand and original input");
     }
 
+    Value identity = init;
+    if (!initIsIdentity) {
+      identity = isMax ? stablehlo::getIdentityValueForOp<stablehlo::MaxOp>(
+                             rewriter, op.getLoc(), floatType)
+                       : stablehlo::getIdentityValueForOp<stablehlo::MinOp>(
+                             rewriter, op.getLoc(), floatType);
+    }
+
     // Create the new reduction with the non-scalar input
     auto newReduction = stablehlo::ReduceOp::create(
         rewriter, op.getLoc(), op->getResultTypes(), ValueRange{reduceInput},
-        op.getInitValues(), op.getDimensions());
+        ValueRange{identity}, op.getDimensions());
     newReduction.getRegion().takeBody(op.getRegion());
 
-    auto res = stablehlo::MulOpCreate(rewriter, op.getLoc(),
-                                      newReduction.getResult(0), scalar);
+    Value res = stablehlo::MulOpCreate(rewriter, op.getLoc(),
+                                       newReduction.getResult(0), scalar);
+    if (!initIsIdentity) {
+      res = isMax ? stablehlo::MaxOpCreate(rewriter, op.getLoc(), init, res)
+                  : stablehlo::MinOpCreate(rewriter, op.getLoc(), init, res);
+    }
     rewriter.replaceOp(op, res);
     return success();
   }
