@@ -1,3 +1,4 @@
+// RUN: enzymexlamlir-opt %s --enzyme-hlo-generate-td="patterns=convert_convert_float" --transform-interpreter --enzyme-hlo-remove-transform | FileCheck %s
 // RUN: enzymexlamlir-opt --enzyme-hlo-opt %s --verify-each | FileCheck %s
 
 // Lossy first conversions must survive, even when the final type is the source.
@@ -84,6 +85,16 @@ func.func @f32_f64_f32(%a: tensor<4xf32>) -> tensor<4xf32> {
 // CHECK-NEXT: return %[[DIRECT]]
 func.func @f16_f32_f64(%a: tensor<4xf16>) -> tensor<4xf64> {
   %mid = stablehlo.convert %a : (tensor<4xf16>) -> tensor<4xf32>
+  %result = stablehlo.convert %mid : (tensor<4xf32>) -> tensor<4xf64>
+  return %result : tensor<4xf64>
+}
+
+// A first conversion that keeps the type is exact too.
+// CHECK-LABEL: func.func @f32_f32_f64
+// CHECK-NEXT: %[[WIDE:.*]] = stablehlo.convert %arg0 : (tensor<4xf32>) -> tensor<4xf64>
+// CHECK-NEXT: return %[[WIDE]]
+func.func @f32_f32_f64(%a: tensor<4xf32>) -> tensor<4xf64> {
+  %mid = stablehlo.convert %a : (tensor<4xf32>) -> tensor<4xf32>
   %result = stablehlo.convert %mid : (tensor<4xf32>) -> tensor<4xf64>
   return %result : tensor<4xf64>
 }
