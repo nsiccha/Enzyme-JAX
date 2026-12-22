@@ -131,6 +131,12 @@ py_test(
 )
 
 py_test(
+    name = "test_hlo_iota_like",
+    srcs = ["test_hlo_iota_like.py"],
+    deps = TEST_DEPS,
+)
+
+py_test(
     name = "test_pipeline_options",
     srcs = ["test_pipeline_options.py"],
     deps = TEST_DEPS,
