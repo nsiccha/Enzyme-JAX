@@ -58,6 +58,7 @@ class CompareSelectTest(absltest.TestCase):
 
         for x in (0.5, 1.0, 2.0):
             expected = (x - 1.0, 1.0) if x < 1.0 else (np.log(x), 1.0 / x)
+            np.testing.assert_allclose(jax.jvp(joined, (x,), (1.0,)), expected)
             np.testing.assert_allclose(jax.value_and_grad(joined)(x), expected)
 
 
