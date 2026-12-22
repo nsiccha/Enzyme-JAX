@@ -1218,7 +1218,10 @@ def : HLODerivative<"Log1pOp", (Op $x), [(CheckedDiv (DiffeRet), (Add $x, (HLOCo
 // d/dx log2(x) = 1 / (x * ln(2))
 def : HLODerivative<"Log2Op", (Op $x), [(CheckedDiv (DiffeRet), (Mul $x, (Ln2 $x)))]>;
 
-def : HLODerivative<"LogisticOp", (Op $x), [(CheckedMul (DiffeRet), (CheckedMul (Logistic $x), (Sub (HLOConstantFP<"1">), (Logistic $x))))]>;
+// d/dx logistic(x) = logistic(x) * (1 - logistic(x)) = logistic(x) * logistic(-x)
+// The second form keeps the right tail: 1 - logistic(x) is 0 once logistic(x)
+// rounds to 1 (from about x = 37 in f64 and x = 17 in f32).
+def : HLODerivative<"LogisticOp", (Op $x), [(CheckedMul (DiffeRet), (CheckedMul (Logistic $x), (Logistic (Neg $x))))]>;
 
 def : HLODerivative<"MaxOp", (Op $x, $y),
                   [
