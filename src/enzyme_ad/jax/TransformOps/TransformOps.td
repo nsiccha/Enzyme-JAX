@@ -2076,9 +2076,10 @@ def DivideSqrtToMultiplyRsqrtPatterns : EnzymeHLOPatternOp<
   let patterns = ["DivideSqrtToMultiplyRsqrt"];
 }
 
+// Keep the original transform spelling for existing pipelines.
 def CompareSelectSimplifyPatterns : EnzymeHLOPatternOp<
     "compare_select_simplify"> {
-  let patterns = ["CompareSelectSimplify"];
+  let patterns = ["SelectCompareToMinMax"];
 }
 
 def NotSelectSimplifyPatterns : EnzymeHLOPatternOp<

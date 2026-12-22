@@ -567,7 +567,6 @@ static void addBaseTransformPasses(std::vector<std::string> &list,
   list.push_back("binop_const_simplify");
   list.push_back("bitcast_convert_cancellation");
   list.push_back("not_select_simplify");
-  list.push_back("compare_select_simplify");
   list.push_back("while_simplify<1>(1)");
   list.push_back("if_remove_unused");
   list.push_back("case_remove_unused");

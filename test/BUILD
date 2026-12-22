@@ -119,6 +119,12 @@ py_test(
 )
 
 py_test(
+    name = "test_hlo_compare_select",
+    srcs = ["test_hlo_compare_select.py"],
+    deps = TEST_DEPS,
+)
+
+py_test(
     name = "test_hlo_enzyme_dialect",
     srcs = ["test_hlo_enzyme_dialect.py"],
     deps = TEST_DEPS,

@@ -21239,6 +21239,8 @@ struct SelectToLogical final
 // Canonicalizes integer `select(cmp(a, b), a, b)` (and broadcasted predicate
 // equivalents) into `stablehlo.maximum` / `stablehlo.minimum` when the
 // comparison's signedness matches the integer element type.
+// Floating min/max can change the selected value for NaNs and signed zeros
+// and route derivatives to the wrong operand on a tie.
 struct SelectCompareToMinMax final
     : CheckedOpRewritePattern<stablehlo::SelectOp, SelectCompareToMinMax> {
   using CheckedOpRewritePattern::CheckedOpRewritePattern;
@@ -31522,62 +31524,6 @@ struct NoNanAddSubSimplify final
     }
 
     // No simplification pattern matched
-    return failure();
-  }
-};
-
-// a > b ? a : b or a >= b ? a : b ---> maximum(a, b)
-// a < b ? a : b or a <= b ? a : b ---> minimum(a, b)
-struct CompareSelectSimplify
-    : public CheckedOpRewritePattern<stablehlo::SelectOp,
-                                     CompareSelectSimplify> {
-  using CheckedOpRewritePattern<stablehlo::SelectOp,
-                                CompareSelectSimplify>::CheckedOpRewritePattern;
-
-  LogicalResult matchAndRewriteImpl(stablehlo::SelectOp op,
-                                    PatternRewriter &rewriter) const {
-    auto compOp = op.getPred().getDefiningOp<stablehlo::CompareOp>();
-    if (!compOp)
-      return failure();
-
-    auto selectlhs = op.getOnTrue();
-    auto selectrhs = op.getOnFalse();
-
-    auto complhs = compOp.getLhs();
-    auto comprhs = compOp.getRhs();
-
-    if ((compOp.getComparisonDirection() ==
-         stablehlo::ComparisonDirection::GT) ||
-        (compOp.getComparisonDirection() ==
-         stablehlo::ComparisonDirection::GE)) {
-      // select(a > b || a >= b, a, b)
-      if (complhs == selectlhs && comprhs == selectrhs) {
-        rewriter.replaceOpWithNewOp<stablehlo::MaxOp>(op, selectlhs, selectrhs);
-        return success();
-      }
-      // select(a > b || a >= b, b, a)
-      if (complhs == selectrhs && comprhs == selectlhs) {
-        rewriter.replaceOpWithNewOp<stablehlo::MinOp>(op, selectlhs, selectrhs);
-        return success();
-      }
-    }
-
-    if ((compOp.getComparisonDirection() ==
-         stablehlo::ComparisonDirection::LT) ||
-        (compOp.getComparisonDirection() ==
-         stablehlo::ComparisonDirection::LE)) {
-      // select(a < b || a <= b, a, b)
-      if (complhs == selectlhs && comprhs == selectrhs) {
-        rewriter.replaceOpWithNewOp<stablehlo::MinOp>(op, selectlhs, selectrhs);
-        return success();
-      }
-      // select(a < b || a <= b, b, a)
-      if (complhs == selectrhs && comprhs == selectlhs) {
-        rewriter.replaceOpWithNewOp<stablehlo::MaxOp>(op, selectlhs, selectrhs);
-        return success();
-      }
-    }
-
     return failure();
   }
 };
@@ -49715,7 +49661,6 @@ struct EnzymeHLOOptPass
         ReshuffleAndsCompares,
         WhileDeadResults, WhileDuplicateCarried,
         ZeroExtentTensorCanon,
-        CompareSelectSimplify,
         NotSelectSimplify,
         ScatterUpdateComputationConstProp,
         ScatterIndicesAreUnique, ScatterOutOfBoundsNoop,
