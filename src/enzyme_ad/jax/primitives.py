@@ -196,10 +196,21 @@ def optimization_passes(
     return func_passes
 
 
+# Every pipeline that runs Enzyme's reverse mode ends its AD with these passes.
+# They turn the gradients and caches AD leaves behind, and the
+# enzyme.binomial_progress with which it reverses a loop of unknown trip count,
+# into operations that XLA accepts.
+_LOWER_AD_OPS = "remove-unnecessary-enzyme-ops,lower-enzymexla-math"
+
+
 def full_optimization_pass_pipeline(**kwargs):
     opt_passes = optimization_passes(**kwargs)
 
-    enzyme_pass = 'enzyme{postpasses="arith-raise{stablehlo=true},enzyme-batch-to-stablehlo,canonicalize,cse,canonicalize,remove-unnecessary-enzyme-ops,lower-enzymexla-math,enzyme-simplify-math,canonicalize,cse,canonicalize"}'
+    enzyme_pass = (
+        'enzyme{postpasses="arith-raise{stablehlo=true},enzyme-batch-to-stablehlo,canonicalize,cse,canonicalize,'
+        + _LOWER_AD_OPS
+        + ',enzyme-simplify-math,canonicalize,cse,canonicalize"}'
+    )
 
     propagate_down_passes = ""
     if (
@@ -291,12 +302,12 @@ def optimize_module(mod, pipeline=None):
 # Imported HLO may use Enzyme's own dialect. Its differentiation ops
 # (enzyme.fwddiff, enzyme.autodiff) become ordinary functions before any AD
 # that JAX requests wraps the module. enzyme.ignore_derivatives has to stay
-# visible to that AD, so it is removed only at the end of the pipeline.
+# visible to that AD, so it is removed only at the end of the pipeline, by
+# _LOWER_AD_OPS.
 _HLO_ENZYME_BEFORE = (
     'enzyme{postpasses="arith-raise{stablehlo=true},'
     'enzyme-batch-to-stablehlo,canonicalize"}'
 )
-_HLO_ENZYME_AFTER = "remove-unnecessary-enzyme-ops"
 
 
 def _parse_imported_hlo(source):
@@ -313,7 +324,7 @@ def _parse_imported_hlo(source):
     except ir.MLIRError as error:
         try:
             _, lowered = enzyme_call.run_pass_pipeline(
-                [], source, _HLO_ENZYME_BEFORE + "," + _HLO_ENZYME_AFTER
+                [], source, _HLO_ENZYME_BEFORE + "," + _LOWER_AD_OPS
             )
         except ValueError as lowering_error:
             raise lowering_error from error
@@ -350,7 +361,7 @@ def _with_enzyme_lowering(source, pipeline):
     if not (isinstance(source, str) and _uses_enzyme_dialect(source)):
         return pipeline
     passes = [_HLO_ENZYME_BEFORE] + ([pipeline] if pipeline else [])
-    return ",".join(passes + [_HLO_ENZYME_AFTER])
+    return ",".join(passes + [_LOWER_AD_OPS])
 
 
 def _enzyme_primal_impl(
@@ -1491,7 +1502,9 @@ def enzyme_vjp(shadow_rets, *prim_args, **kwargs):
         newpasses = (
             prev_passes
             + ad_pass
-            + ",arith-raise{stablehlo=true},enzyme-batch-to-stablehlo,canonicalize, remove-unnecessary-enzyme-ops, lower-enzymexla-math, enzyme-simplify-math, "
+            + ",arith-raise{stablehlo=true},enzyme-batch-to-stablehlo,canonicalize, "
+            + _LOWER_AD_OPS
+            + ", enzyme-simplify-math, "
             + optimization_passes()
             + ", canonicalize, cse"
             + post_passes

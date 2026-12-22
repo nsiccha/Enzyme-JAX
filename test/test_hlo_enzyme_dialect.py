@@ -220,6 +220,39 @@ def loop_reference(x):
     return x
 
 
+def escape_gradient(generic):
+    # Square y until it reaches 1000. How many steps that takes is only known
+    # once the loop has run, so its gradient replays the loop from snapshots,
+    # which it places with enzyme.binomial_progress.
+    call = fwddiff(
+        "escape",
+        "%x, %one",
+        "tensor<f64>, tensor<f64>",
+        "tensor<f64>",
+        generic,
+        op="autodiff",
+    )
+    return f"""module {{
+  func.func private @escape(%x: tensor<f64>) -> tensor<f64> {{
+    %limit = stablehlo.constant dense<1.0e3> : tensor<f64>
+    %r = stablehlo.while(%y = %x) : tensor<f64>
+      cond {{
+        %p = stablehlo.compare LT, %y, %limit : (tensor<f64>, tensor<f64>) -> tensor<i1>
+        stablehlo.return %p : tensor<i1>
+      }} do {{
+        %y2 = stablehlo.multiply %y, %y : tensor<f64>
+        stablehlo.return %y2 : tensor<f64>
+      }}
+    return %r : tensor<f64>
+  }}
+  func.func @main(%x: tensor<f64>) -> tensor<f64> {{
+    %one = stablehlo.constant dense<1.0> : tensor<f64>
+    %g = {call}
+    return %g : tensor<f64>
+  }}
+}}"""
+
+
 SCALAR_CASES = (
     # name, module, value function, derivative function
     ("stop_gradient", stop_gradient, lambda x: x * x, lambda x: x),
@@ -258,6 +291,18 @@ class EnzymeDialect(absltest.TestCase):
             for generic in (False, True):
                 with self.subTest(name=name, generic=generic):
                     self.check_scalar(module(generic), value, slope)
+
+    def test_gradient_of_loop_with_unknown_trip_count(self):
+        # 3 -> 9 -> 81 -> 6561: three squarings, so x^8 with derivative 8 x^7.
+        x = jnp.asarray(3.0)
+        for generic in (False, True):
+            for kwargs in ({}, {"passes": ""}):
+                with self.subTest(generic=generic, **kwargs):
+                    source = escape_gradient(generic)
+                    result = jax.jit(lambda a: hlo_call(a, source=source, **kwargs)[0])(
+                        x
+                    )
+                    np.testing.assert_allclose(result, 8 * x**7, rtol=1e-14)
 
     def test_batched_derivative(self):
         v = jnp.asarray([1.0, 2.0])

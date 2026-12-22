@@ -47,7 +47,7 @@ class HloImportErrorsTest(unittest.TestCase):
         self.native.assert_called_once_with(
             [],
             "custom",
-            primitives._HLO_ENZYME_BEFORE + "," + primitives._HLO_ENZYME_AFTER,
+            primitives._HLO_ENZYME_BEFORE + "," + primitives._LOWER_AD_OPS,
         )
 
     def test_lowering_failure_keeps_diagnostic_and_parse_cause(self):
