@@ -908,11 +908,25 @@ boundedSteps(stablehlo::CompareOp cmp, Value initial, Value increment,
   return std::nullopt;
 }
 
+// What each iteration adds to iteration argument `i`, or null if the body does
+// not pass on `i` plus something.
+static Value getCarriedIncrement(stablehlo::WhileOp op, unsigned i) {
+  Block *body = &op.getBody().front();
+  auto add =
+      body->getTerminator()->getOperand(i).getDefiningOp<stablehlo::AddOp>();
+  if (!add)
+    return nullptr;
+  Value arg = body->getArgument(i);
+  if (add.getLhs() == arg)
+    return add.getRhs();
+  if (add.getRhs() == arg)
+    return add.getLhs();
+  return nullptr;
+}
+
 // The iteration argument that is a zero-based unit-step integer counter, the
 // last one when several qualify (reverse mode appends its own).
 static std::optional<unsigned> findIterationCounter(stablehlo::WhileOp op) {
-  Block *body = &op.getBody().front();
-  Operation *term = body->getTerminator();
   for (unsigned n = op->getNumOperands(); n > 0; --n) {
     unsigned i = n - 1;
     auto TT = dyn_cast<RankedTensorType>(op->getOperand(i).getType());
@@ -920,15 +934,8 @@ static std::optional<unsigned> findIterationCounter(stablehlo::WhileOp op) {
       continue;
     if (!matchPattern(op->getOperand(i), m_Zero()))
       continue;
-    auto add = term->getOperand(i).getDefiningOp<stablehlo::AddOp>();
-    if (!add)
-      continue;
-    auto isArg = [&](Value v) {
-      auto ba = dyn_cast<BlockArgument>(v);
-      return ba && ba.getOwner() == body && ba.getArgNumber() == i;
-    };
-    if ((isArg(add.getLhs()) && matchPattern(add.getRhs(), m_One())) ||
-        (isArg(add.getRhs()) && matchPattern(add.getLhs(), m_One())))
+    Value step = getCarriedIncrement(op, i);
+    if (step && matchPattern(step, m_One()))
       return i;
   }
   return std::nullopt;
@@ -940,8 +947,6 @@ static std::optional<int64_t> staticTripCountBound(stablehlo::WhileOp op) {
       return attr.getValue().getZExtValue();
 
   Block *cond = &op.getCond().front();
-  Block *body = &op.getBody().front();
-  Operation *bodyTerm = body->getTerminator();
   SmallVector<Value> worklist{cond->getTerminator()->getOperand(0)};
   std::optional<int64_t> best;
   while (!worklist.empty()) {
@@ -969,19 +974,7 @@ static std::optional<int64_t> staticTripCountBound(stablehlo::WhileOp op) {
     if (!arg || arg.getOwner() != cond)
       continue;
     unsigned i = arg.getArgNumber();
-    auto add = bodyTerm->getOperand(i).getDefiningOp<stablehlo::AddOp>();
-    if (!add)
-      continue;
-    auto isArg = [&](Value x) {
-      auto ba = dyn_cast<BlockArgument>(x);
-      return ba && ba.getOwner() == body && ba.getArgNumber() == i;
-    };
-    Value step;
-    if (isArg(add.getLhs()))
-      step = add.getRhs();
-    else if (isArg(add.getRhs()))
-      step = add.getLhs();
-    if (step)
+    if (Value step = getCarriedIncrement(op, i))
       if (auto n = boundedSteps(cmp, op->getOperand(i), step, inclusive))
         if (!best || *n < *best)
           best = *n;
@@ -1771,22 +1764,14 @@ public:
     SmallVector<std::pair<Value, Value>> saved;
   };
 
-  // WhileLoopInfo also accepts a floating-point accumulator compared against a
-  // limit (`t < t_end` with `t += h`), but how many trips that takes is decided
-  // by rounding, not by (limit - start) / step. Only an integer induction
-  // variable counts a loop.
-  static bool hasIntegerInductionVariable(WhileLoopInfo &info) {
-    return info.isValid() &&
-           getElementTypeOrSelf(info.getStart().getType()).isInteger();
-  }
-
   // Whether the plain reverse path knows how many trips `op` takes: its bounds
   // are constants, or the trip count is limit - start, read from outside the
-  // loop. WhileLoopInfo::getNumIters divides by a dynamic step, which only
-  // counts exactly for a unit one.
+  // loop. WhileLoopInfo::getNumIters counts other steps up to a run-time limit
+  // too, but those loops are replayed, which unlike the plain path needs no
+  // tape of run-time size.
   static bool hasCountedTrips(stablehlo::WhileOp op) {
     WhileLoopInfo info(op);
-    if (info.computeInfo().failed() || !hasIntegerInductionVariable(info))
+    if (info.computeInfo().failed())
       return false;
     if (info.isConstant())
       return true;
@@ -2536,7 +2521,7 @@ public:
     Value numIters;
 
     WhileLoopInfo info(cast<WhileOp>(orig));
-    if (info.computeInfo().succeeded() && hasIntegerInductionVariable(info)) {
+    if (info.computeInfo().succeeded()) {
       // no need to cache number of iterations if it is a known constant.
       if (info.isValid()) {
 
