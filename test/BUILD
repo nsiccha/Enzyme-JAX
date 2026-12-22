@@ -297,6 +297,12 @@ py_test(
 )
 
 py_test(
+    name = "test_hlo_iota_like",
+    srcs = ["test_hlo_iota_like.py"],
+    deps = TEST_DEPS,
+)
+
+py_test(
     name = "hlo_linearize",
     srcs = ["hlo_linearize.py"],
     deps = TEST_DEPS,
