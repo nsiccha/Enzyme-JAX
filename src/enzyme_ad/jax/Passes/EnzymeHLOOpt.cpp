@@ -12027,6 +12027,43 @@ struct NoNanCompareAbs
   }
 };
 
+using IntegerRange = std::pair<llvm::APSInt, llvm::APSInt>;
+
+// Whether no difference of an element of `lhs` and an element of `rhs`,
+// inclusive ranges of one integer type, wraps around in that type.
+static bool differenceCannotWrap(const IntegerRange &lhs,
+                                 const IntegerRange &rhs) {
+  bool lowOverflow = false;
+  bool highOverflow = false;
+  if (lhs.first.isUnsigned()) {
+    (void)lhs.first.usub_ov(rhs.second, lowOverflow);
+  } else {
+    (void)lhs.first.ssub_ov(rhs.second, lowOverflow);
+    (void)lhs.second.ssub_ov(rhs.first, highOverflow);
+  }
+  return !lowOverflow && !highOverflow;
+}
+
+// Whether no product of an element of `range`, an inclusive range of an integer
+// type, and `factor` wraps around in that type.
+static bool productCannotWrap(const IntegerRange &range, const APInt &factor) {
+  bool lowOverflow = false;
+  bool highOverflow = false;
+  if (range.first.isUnsigned()) {
+    (void)range.second.umul_ov(factor, highOverflow);
+  } else {
+    (void)range.first.smul_ov(factor, lowOverflow);
+    (void)range.second.smul_ov(factor, highOverflow);
+  }
+  return !lowOverflow && !highOverflow;
+}
+
+static bool isEqualityComparison(stablehlo::CompareOp cmpOp) {
+  auto direction = cmpOp.getComparisonDirection();
+  return direction == stablehlo::ComparisonDirection::EQ ||
+         direction == stablehlo::ComparisonDirection::NE;
+}
+
 struct CompareMul
     : public CheckedOpRewritePattern<stablehlo::CompareOp, CompareMul> {
   using CheckedOpRewritePattern<stablehlo::CompareOp,
@@ -12058,7 +12095,10 @@ struct CompareMul
         } else if (auto fp = dyn_cast<IntegerAttr>(attr)) {
           if (fp.getValue().isZero())
             continue;
-          isNegative = fp.getValue().isNegative();
+          auto range = enzyme::getProvableIntegerRange(mul->getOperand(1 - j));
+          if (!productCannotWrap(range, fp.getValue()))
+            continue;
+          isNegative = range.first.isSigned() && fp.getValue().isNegative();
         } else {
           continue;
         }
@@ -12302,10 +12342,31 @@ struct CompareNegateConstSimplify
                                      CompareNegateConstSimplify> {
   using CheckedOpRewritePattern::CheckedOpRewritePattern;
 
+  // Whether negating every element of `v` reverses their order.
+  static bool negationReversesOrder(Value v) {
+    auto elementType = dyn_cast<IntegerType>(
+        cast<RankedTensorType>(v.getType()).getElementType());
+    if (!elementType)
+      return true;
+    IntegerRange range = enzyme::getProvableIntegerRange(v);
+    llvm::APSInt zero(elementType.getWidth(), range.first.isUnsigned());
+    return differenceCannotWrap({zero, zero}, range);
+  }
+
   LogicalResult matchAndRewriteImpl(stablehlo::CompareOp cmpOp,
                                     PatternRewriter &rewriter) const {
     auto lhsNegate = cmpOp.getLhs().getDefiningOp<stablehlo::NegOp>();
     auto rhsNegate = cmpOp.getRhs().getDefiningOp<stablehlo::NegOp>();
+
+    if (!lhsNegate && !rhsNegate)
+      return failure();
+
+    if (!isEqualityComparison(cmpOp) &&
+        !(negationReversesOrder(lhsNegate ? lhsNegate.getOperand()
+                                          : cmpOp.getLhs()) &&
+          negationReversesOrder(rhsNegate ? rhsNegate.getOperand()
+                                          : cmpOp.getRhs())))
+      return rewriter.notifyMatchFailure(cmpOp, "negation may wrap around");
 
     auto shardingAttr = sdy::getShardingPerValue(cmpOp);
 
@@ -12317,9 +12378,6 @@ struct CompareNegateConstSimplify
         sdy::setShardings(newOp, shardingAttr);
       return success();
     }
-
-    if (!lhsNegate && !rhsNegate)
-      return failure();
 
     if (lhsNegate) {
       if (auto lhsNegateOp = lhsNegate.getOperand().getDefiningOp()) {
@@ -12371,7 +12429,9 @@ struct CompareNegateConstSimplify
 
 // (cst - x) OP cst2  →  x reversed_OP (cst - cst2)
 // Both cst and cst2 must be constants; the new SubtractOp will be folded by
-// a subsequent constant-propagation pass.
+// a subsequent constant-propagation pass. An integer order is only rewritten
+// when neither difference wraps around, and a floating comparison never is,
+// since the differences round.
 struct CompareSubtractConstSimplify
     : public CheckedOpRewritePattern<stablehlo::CompareOp,
                                      CompareSubtractConstSimplify> {
@@ -12393,6 +12453,18 @@ struct CompareSubtractConstSimplify
 
     if (!matchPattern(cmpOp.getRhs(), m_Constant()))
       return rewriter.notifyMatchFailure(cmpOp, "rhs is not constant");
+
+    if (!lhsSub.getType().getElementType().isInteger())
+      return rewriter.notifyMatchFailure(cmpOp, "not an integer comparison");
+
+    if (!isEqualityComparison(cmpOp)) {
+      auto minuend = enzyme::getProvableIntegerRange(lhsSub.getLhs());
+      if (!differenceCannotWrap(
+              minuend, enzyme::getProvableIntegerRange(lhsSub.getRhs())) ||
+          !differenceCannotWrap(
+              minuend, enzyme::getProvableIntegerRange(cmpOp.getRhs())))
+        return rewriter.notifyMatchFailure(cmpOp, "difference may wrap around");
+    }
 
     auto newSub = stablehlo::SubtractOp::create(
         rewriter, cmpOp.getLoc(), lhsSub.getLhs(), cmpOp.getRhs());
