@@ -29076,6 +29076,18 @@ struct CompareSelectSimplify
     if (!compOp)
       return failure();
 
+    // Floating min/max can change the selected value for NaNs and signed zeros
+    // and route derivatives to the wrong operand on a tie. For integers, the
+    // comparison must use the same ordering as min/max.
+    auto intTy = dyn_cast<IntegerType>(getElementTypeOrSelf(op.getType()));
+    if (!intTy || intTy.getWidth() < 2)
+      return failure();
+    auto expectedCmpTy = intTy.isUnsigned()
+                             ? stablehlo::ComparisonType::UNSIGNED
+                             : stablehlo::ComparisonType::SIGNED;
+    if (getEffectiveComparisonType(compOp) != expectedCmpTy)
+      return failure();
+
     auto selectlhs = op.getOnTrue();
     auto selectrhs = op.getOnFalse();
 
