@@ -22059,6 +22059,12 @@ struct ReduceConstProp final
     return acc;
   }
 
+  // Whether the elements of `ty` order as unsigned integers. Those of i1 are 0
+  // and 1.
+  static bool isUnsignedOrBool(IntegerType ty) {
+    return ty.isUnsigned() || ty.getWidth() == 1;
+  }
+
   static APInt step(Operation &fold, IntegerType ty, const APInt &acc,
                     const APInt &v) {
     if (isa<stablehlo::AddOp>(fold))
@@ -22069,7 +22075,7 @@ struct ReduceConstProp final
       return acc & v;
     if (isa<stablehlo::OrOp>(fold))
       return acc | v;
-    bool less = ty.isUnsigned() ? v.ult(acc) : v.slt(acc);
+    bool less = isUnsignedOrBool(ty) ? v.ult(acc) : v.slt(acc);
     if (isa<stablehlo::MinOp>(fold))
       return less ? v : acc;
     return less ? acc : v; // max
@@ -22175,6 +22181,112 @@ struct ReduceConstProp final
     return std::nullopt;
   }
 
+  // An inclusive range of integers, wide enough for any sum or product of two
+  // 64-bit ones.
+  using Range = std::pair<APInt, APInt>;
+  using Ranges = DenseMap<Value, std::optional<Range>>;
+  static constexpr unsigned kRangeBits = 130;
+
+  static bool fits(const Range &range, IntegerType ty) {
+    unsigned width = ty.getWidth();
+    if (isUnsignedOrBool(ty))
+      return range.first.isNonNegative() && range.second.isIntN(width);
+    return range.first.isSignedIntN(width) && range.second.isSignedIntN(width);
+  }
+
+  // The range of the elements of `v` when it is built of constants and iotas
+  // alone. Sets `wraps` when `v`, or a value it is computed from, has such a
+  // range and leaves its type: the ends of its operands do not give its ends.
+  static std::optional<Range> rangeOf(Value v, Ranges &ranges, bool &wraps) {
+    if (auto it = ranges.find(v); it != ranges.end())
+      return it->second;
+    auto range = computeRange(v, ranges, wraps);
+    if (range && !fits(*range, cast<IntegerType>(getElementTypeOrSelf(v)))) {
+      wraps = true;
+      range = std::nullopt;
+    }
+    ranges[v] = range;
+    return range;
+  }
+
+  static std::optional<Range> computeRange(Value v, Ranges &ranges,
+                                           bool &wraps) {
+    auto ty = dyn_cast<RankedTensorType>(v.getType());
+    Operation *op = v.getDefiningOp();
+    if (!op || !ty || !ty.hasStaticShape() || ty.getNumElements() == 0)
+      return std::nullopt;
+    auto ity = dyn_cast<IntegerType>(ty.getElementType());
+    if (!ity || ity.getWidth() > 64)
+      return std::nullopt;
+
+    if (auto cst = evaluateIntegerConstant(v, 1 << 16, /*iotas=*/false)) {
+      auto widen = [&](const APInt &e) {
+        return isUnsignedOrBool(ity) ? e.zext(kRangeBits) : e.sext(kRangeBits);
+      };
+      if (cst->isSplat()) {
+        APInt e = widen(cst->getSplatValue<APInt>());
+        return Range(e, e);
+      }
+      std::optional<Range> range;
+      for (const APInt &value : cst->getValues<APInt>()) {
+        APInt e = widen(value);
+        if (!range)
+          range = Range(e, e);
+        range->first = llvm::APIntOps::smin(range->first, e);
+        range->second = llvm::APIntOps::smax(range->second, e);
+      }
+      return range;
+    }
+    if (auto iota = dyn_cast<stablehlo::IotaOp>(op))
+      return Range(
+          APInt::getZero(kRangeBits),
+          APInt(kRangeBits, ty.getDimSize(iota.getIotaDimension()) - 1));
+    if (isa<stablehlo::BroadcastInDimOp, stablehlo::ConvertOp>(op))
+      return rangeOf(op->getOperand(0), ranges, wraps);
+    if (!isa<stablehlo::NegOp, stablehlo::AddOp, stablehlo::SubtractOp,
+             stablehlo::MulOp, stablehlo::DivOp, stablehlo::MaxOp,
+             stablehlo::MinOp>(op))
+      return std::nullopt;
+
+    // Visit both operands even when one has no range, for `wraps`.
+    auto lhs = rangeOf(op->getOperand(0), ranges, wraps);
+    auto rhs = op->getNumOperands() == 2
+                   ? rangeOf(op->getOperand(1), ranges, wraps)
+                   : lhs;
+    if (ity.getWidth() == 1 && !isa<stablehlo::MaxOp, stablehlo::MinOp>(op)) {
+      // Arithmetic on booleans is logic.
+      wraps = true;
+      return std::nullopt;
+    }
+    if (!lhs || !rhs)
+      return std::nullopt;
+    auto &[lo, hi] = *lhs;
+    auto &[rlo, rhi] = *rhs;
+    if (isa<stablehlo::NegOp>(op))
+      return Range(-hi, -lo);
+    if (isa<stablehlo::AddOp>(op))
+      return Range(lo + rlo, hi + rhi);
+    if (isa<stablehlo::SubtractOp>(op))
+      return Range(lo - rhi, hi - rlo);
+    if (isa<stablehlo::MaxOp>(op))
+      return Range(llvm::APIntOps::smax(lo, rlo),
+                   llvm::APIntOps::smax(hi, rhi));
+    if (isa<stablehlo::MinOp>(op))
+      return Range(llvm::APIntOps::smin(lo, rlo),
+                   llvm::APIntOps::smin(hi, rhi));
+    SmallVector<APInt, 4> ends;
+    if (isa<stablehlo::MulOp>(op))
+      ends = {lo * rlo, lo * rhi, hi * rlo, hi * rhi};
+    else if (rlo == rhi && !rlo.isZero())
+      ends = {lo.sdiv(rlo), hi.sdiv(rlo)};
+    else
+      return std::nullopt;
+    auto less = [](const APInt &a, const APInt &b) { return a.slt(b); };
+    auto [least, greatest] =
+        std::minmax_element(ends.begin(), ends.end(), less);
+    return Range(*least, *greatest);
+  }
+
   // The largest (largest) or smallest element over the dimensions `dims` of
   // an integer value, as a value of the shape that leaves: a value the same
   // along them is itself, an iota's is an end, an add or subtract moves
@@ -22230,8 +22342,8 @@ struct ReduceConstProp final
         auto &o = best[outputIndex(i, ty.getShape(), reduced)];
         if (!o)
           o = e;
-        else if (largest ? (ity.isUnsigned() ? e.ugt(*o) : e.sgt(*o))
-                         : (ity.isUnsigned() ? e.ult(*o) : e.slt(*o)))
+        else if (largest ? (isUnsignedOrBool(ity) ? e.ugt(*o) : e.sgt(*o))
+                         : (isUnsignedOrBool(ity) ? e.ult(*o) : e.slt(*o)))
           o = e;
       }
       SmallVector<APInt> values;
@@ -22340,6 +22452,16 @@ struct ReduceConstProp final
                 : mm->getOperand(1) == rhs ? mm->getOperand(0)
                                            : Value();
       if (!c || !invariant(c, dims, nullptr, loc))
+        return std::nullopt;
+      // `c - x` is new, so `v` staying in range does not cover it.
+      Ranges ranges;
+      bool wraps = false;
+      auto crange = rangeOf(c, ranges, wraps);
+      auto xrange = rangeOf(rhs, ranges, wraps);
+      if (crange && xrange &&
+          !fits(
+              {crange->first - xrange->second, crange->second - xrange->first},
+              ity))
         return std::nullopt;
       auto x = extremum(rhs, dims, !largest, b, loc, cache);
       if (!x)
@@ -22457,6 +22579,11 @@ struct ReduceConstProp final
           return failure();
         bool largest = isa<stablehlo::MaxOp>(fold);
         Value in = op.getInputs()[0];
+        Ranges ranges;
+        bool wraps = false;
+        rangeOf(in, ranges, wraps);
+        if (wraps)
+          return rewriter.notifyMatchFailure(op, "integers wrap around");
         Cache cache;
         // decide first, with no builder: nothing is created on a path that
         // fails; then build, which cannot fail

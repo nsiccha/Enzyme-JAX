@@ -1,4 +1,7 @@
 // RUN: enzymexlamlir-opt %s --enzyme-hlo-generate-td="patterns=reduce_const_prop" --transform-interpreter --enzyme-hlo-remove-transform | FileCheck %s
+// RUN: enzymexlamlir-opt %s --enzyme-hlo-generate-td="patterns=reduce_const_prop" --transform-interpreter --enzyme-hlo-remove-transform | stablehlo-translate - --interpret --allow-unregistered-dialect
+// RUN: enzymexlamlir-opt %s --enzyme-hlo-opt | stablehlo-translate - --interpret --allow-unregistered-dialect
+// RUN: stablehlo-translate --interpret --allow-unregistered-dialect %s
 
 // A loop bound the raiser makes of the largest per-lane trip count, once the
 // lanes' counts are all the same constant.
@@ -280,3 +283,105 @@ func.func @max_of_large_splats() -> (tensor<i64>, tensor<1048576xi64>) {
 // CHECK-NEXT:    %1 = stablehlo.maximum %c, %c_0 : tensor<i64>
 // CHECK-NEXT:    return %1, %0 : tensor<i64>, tensor<1048576xi64>
 // CHECK-NEXT:  }
+
+// An end of the lanes is an end of their values only while the integers do not
+// wrap around: 126, 127, -128, -127.
+func.func @wrapping_sum() -> tensor<i8> {
+  %init = stablehlo.constant dense<-128> : tensor<i8>
+  %lane = stablehlo.iota dim = 0 : tensor<4xi8>
+  %c126 = stablehlo.constant dense<126> : tensor<4xi8>
+  %a = stablehlo.add %lane, %c126 : tensor<4xi8>
+  %0 = stablehlo.reduce(%a init: %init) applies stablehlo.maximum across dimensions = [0] : (tensor<4xi8>, tensor<i8>) -> tensor<i8>
+  return %0 : tensor<i8>
+}
+
+// CHECK:  func.func @wrapping_sum() -> tensor<i8> {
+// CHECK:    stablehlo.reduce
+
+func.func @wrapping_iota() -> tensor<i8> {
+  %init = stablehlo.constant dense<-128> : tensor<i8>
+  %lane = stablehlo.iota dim = 0 : tensor<300xi8>
+  %0 = stablehlo.reduce(%lane init: %init) applies stablehlo.maximum across dimensions = [0] : (tensor<300xi8>, tensor<i8>) -> tensor<i8>
+  return %0 : tensor<i8>
+}
+
+// CHECK:  func.func @wrapping_iota() -> tensor<i8> {
+// CHECK:    stablehlo.reduce
+
+// 1, 0, 255
+func.func @wrapping_unsigned() -> tensor<ui8> {
+  %init = stablehlo.constant dense<0> : tensor<ui8>
+  %lane = stablehlo.iota dim = 0 : tensor<3xui8>
+  %c1 = stablehlo.constant dense<1> : tensor<3xui8>
+  %a = stablehlo.subtract %c1, %lane : tensor<3xui8>
+  %0 = stablehlo.reduce(%a init: %init) applies stablehlo.maximum across dimensions = [0] : (tensor<3xui8>, tensor<ui8>) -> tensor<ui8>
+  return %0 : tensor<ui8>
+}
+
+// CHECK:  func.func @wrapping_unsigned() -> tensor<ui8> {
+// CHECK:    stablehlo.reduce
+
+// max(-100, x) - x is 0 for x from 100, although -100 - x wraps around.
+func.func @wrapping_trip() -> tensor<i8> {
+  %init = stablehlo.constant dense<0> : tensor<i8>
+  %lane = stablehlo.iota dim = 0 : tensor<4xi8>
+  %c100 = stablehlo.constant dense<100> : tensor<4xi8>
+  %cm100 = stablehlo.constant dense<-100> : tensor<4xi8>
+  %x = stablehlo.add %lane, %c100 : tensor<4xi8>
+  %a = stablehlo.maximum %cm100, %x : tensor<4xi8>
+  %b = stablehlo.subtract %a, %x : tensor<4xi8>
+  %0 = stablehlo.reduce(%b init: %init) applies stablehlo.maximum across dimensions = [0] : (tensor<4xi8>, tensor<i8>) -> tensor<i8>
+  return %0 : tensor<i8>
+}
+
+// CHECK:  func.func @wrapping_trip() -> tensor<i8> {
+// CHECK:    stablehlo.reduce
+
+// 124 to 127, the greatest i8.
+func.func @up_to_limit() -> tensor<i8> {
+  %init = stablehlo.constant dense<-128> : tensor<i8>
+  %lane = stablehlo.iota dim = 0 : tensor<4xi8>
+  %c124 = stablehlo.constant dense<124> : tensor<4xi8>
+  %a = stablehlo.add %lane, %c124 : tensor<4xi8>
+  %0 = stablehlo.reduce(%a init: %init) applies stablehlo.maximum across dimensions = [0] : (tensor<4xi8>, tensor<i8>) -> tensor<i8>
+  return %0 : tensor<i8>
+}
+
+// CHECK:  func.func @up_to_limit() -> tensor<i8> {
+// CHECK-NOT: stablehlo.reduce
+// CHECK:    return
+
+// `true` is the greater boolean although it is -1 as a signed i1.
+func.func @booleans() -> (tensor<i1>, tensor<i1>) {
+  %true = stablehlo.constant dense<true> : tensor<i1>
+  %false = stablehlo.constant dense<false> : tensor<i1>
+  %c = stablehlo.constant dense<[true, false]> : tensor<2xi1>
+  %0 = stablehlo.reduce(%c init: %false) applies stablehlo.maximum across dimensions = [0] : (tensor<2xi1>, tensor<i1>) -> tensor<i1>
+  %1 = stablehlo.reduce(%c init: %true) applies stablehlo.minimum across dimensions = [0] : (tensor<2xi1>, tensor<i1>) -> tensor<i1>
+  return %0, %1 : tensor<i1>, tensor<i1>
+}
+
+// CHECK:  func.func @booleans() -> (tensor<i1>, tensor<i1>) {
+// CHECK-DAG:  %[[TRUE:.+]] = stablehlo.constant dense<true> : tensor<i1>
+// CHECK-DAG:  %[[FALSE:.+]] = stablehlo.constant dense<false> : tensor<i1>
+// CHECK-NEXT:  return %[[TRUE]], %[[FALSE]] : tensor<i1>, tensor<i1>
+// CHECK-NEXT:  }
+
+func.func @main() {
+  %0 = func.call @wrapping_sum() : () -> tensor<i8>
+  check.expect_eq_const %0, dense<127> : tensor<i8>
+  %1 = func.call @wrapping_iota() : () -> tensor<i8>
+  check.expect_eq_const %1, dense<127> : tensor<i8>
+  %2 = func.call @wrapping_unsigned() : () -> tensor<ui8>
+  check.expect_eq_const %2, dense<255> : tensor<ui8>
+  %3 = func.call @wrapping_trip() : () -> tensor<i8>
+  check.expect_eq_const %3, dense<0> : tensor<i8>
+  %4 = func.call @up_to_limit() : () -> tensor<i8>
+  check.expect_eq_const %4, dense<127> : tensor<i8>
+  %5:2 = func.call @booleans() : () -> (tensor<i1>, tensor<i1>)
+  check.expect_eq_const %5#0, dense<true> : tensor<i1>
+  check.expect_eq_const %5#1, dense<false> : tensor<i1>
+  %6 = func.call @lane_trip() : () -> tensor<i32>
+  check.expect_eq_const %6, dense<2> : tensor<i32>
+  return
+}
