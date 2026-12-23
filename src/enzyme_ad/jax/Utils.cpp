@@ -1003,6 +1003,21 @@ NonNegativeResultAnalysis::State NonNegativeResultAnalysis::localGuaranteed(
     return State::PENDING;
   }
 
+  // An integer sum or product of non-negative values is negative if it wraps
+  // around. PENDING would accept it once its operands are non-negative.
+  if (isa<stablehlo::AddOp, stablehlo::MulOp>(op) &&
+      cast<RankedTensorType>(val.getType()).getElementType().isInteger()) {
+    bool isSquare =
+        isa<stablehlo::MulOp>(op) && op->getOperand(0) == op->getOperand(1);
+    bool nonNegative =
+        (isSquare || llvm::all_of(op->getOperands(),
+                                  [&](Value operand) {
+                                    return guaranteed(operand, rewriter);
+                                  })) &&
+        enzyme::getProvableIntegerRange(val).first.isNonNegative();
+    return nonNegative ? State::GUARANTEED : State::NOTGUARANTEED;
+  }
+
   // (mul a a) is always non-negative
   if (auto mulOp = dyn_cast<stablehlo::MulOp>(op)) {
     if (mulOp.getLhs() == mulOp.getRhs()) {

@@ -131,7 +131,7 @@ func.func @iota_lt_neg_signed() -> tensor<4xi1> {
 // CHECK-NEXT: %c = stablehlo.constant dense<false> : tensor<4xi1>
 // CHECK-NEXT: return %c
 
-// x*x is always >= 0 for real numbers
+// x*x can wrap around, so its sign is unknown
 func.func @square_gt_neg_signed(%arg0: tensor<4xi64>) -> tensor<4xi1> {
     %c = stablehlo.constant dense<-7> : tensor<4xi64>
     %0 = stablehlo.multiply %arg0, %arg0 : tensor<4xi64>
@@ -139,8 +139,10 @@ func.func @square_gt_neg_signed(%arg0: tensor<4xi64>) -> tensor<4xi1> {
     return %cmp : tensor<4xi1>
 }
 // CHECK-LABEL: func.func @square_gt_neg_signed
-// CHECK-NEXT: %c = stablehlo.constant dense<true> : tensor<4xi1>
-// CHECK-NEXT: return %c
+// CHECK-NEXT: %c = stablehlo.constant dense<-7> : tensor<4xi64>
+// CHECK-NEXT: %0 = stablehlo.multiply %arg0, %arg0 {enzymexla.non_negative = [#enzymexla.guaranteed<NOTGUARANTEED>]} : tensor<4xi64>
+// CHECK-NEXT: %1 = stablehlo.compare GT, %0, %c, SIGNED : (tensor<4xi64>, tensor<4xi64>) -> tensor<4xi1>
+// CHECK-NEXT: return %1
 
 // Bitwise OR of two non-negative values has sign bit 0, so it is >= 0
 func.func @or_nonneg_lt_neg_signed(%arg0: tensor<4xi64>, %arg1: tensor<4xi64>) -> tensor<4xi1> {

@@ -78,9 +78,25 @@ func.func @may_wrap() -> tensor<64xi1> {
 // CHECK-NEXT: %c = stablehlo.constant {enzymexla.non_negative = [#enzymexla.guaranteed<GUARANTEED>]} dense<4> : tensor<64xi8>
 // CHECK-NEXT: %c_0 = stablehlo.constant dense<1> : tensor<64xi8>
 // CHECK-NEXT: %0 = stablehlo.iota dim = 0 {enzymexla.non_negative = [#enzymexla.guaranteed<GUARANTEED>]} : tensor<64xi8>
-// CHECK-NEXT: %1 = stablehlo.multiply %0, %c {enzymexla.non_negative = [#enzymexla.guaranteed<GUARANTEED>]} : tensor<64xi8>
+// CHECK-NEXT: %1 = stablehlo.multiply %0, %c {enzymexla.non_negative = [#enzymexla.guaranteed<NOTGUARANTEED>]} : tensor<64xi8>
 // CHECK-NEXT: %2 = stablehlo.compare GE, %1, %c_0 : (tensor<64xi8>, tensor<64xi8>) -> tensor<64xi1>
 // CHECK-NEXT: return %2 : tensor<64xi1>
+// CHECK-NEXT: }
+
+// The square of a value in [-5, 5] is in [0, 25].
+func.func @bounded_square(%x: tensor<4xi64>) -> tensor<4xi1> {
+  %lo = stablehlo.constant dense<-5> : tensor<4xi64>
+  %hi = stablehlo.constant dense<5> : tensor<4xi64>
+  %z = stablehlo.constant dense<0> : tensor<4xi64>
+  %c = stablehlo.clamp %lo, %x, %hi : tensor<4xi64>
+  %s = stablehlo.multiply %c, %c : tensor<4xi64>
+  %e = stablehlo.compare GE, %s, %z : (tensor<4xi64>, tensor<4xi64>) -> tensor<4xi1>
+  return %e : tensor<4xi1>
+}
+
+// CHECK-LABEL: func.func @bounded_square(%arg0: tensor<4xi64>) -> tensor<4xi1> {
+// CHECK-NEXT: %c = stablehlo.constant dense<true> : tensor<4xi1>
+// CHECK-NEXT: return %c : tensor<4xi1>
 // CHECK-NEXT: }
 
 // A converted boolean is 0 or 1 (StableHLO converts true to 1), so it may
