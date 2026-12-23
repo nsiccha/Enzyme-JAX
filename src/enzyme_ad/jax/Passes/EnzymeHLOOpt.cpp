@@ -4991,6 +4991,17 @@ struct ConvertConvertInt final
       if (prevwidth > midwidth)
         return rewriter.notifyMatchFailure(op, "prevwidth > midwidth");
 
+      // A wider result extends the intermediate value by the signedness of the
+      // intermediate type, so that type must represent every original value.
+      auto isUnsigned = [](Type type) {
+        return type.isUnsignedInteger() || type.isInteger(1);
+      };
+      bool prevUnsigned = isUnsigned(prev.getType().getElementType());
+      bool midUnsigned = isUnsigned(conv0.getType().getElementType());
+      if (op.getType().getElementType().getIntOrFloatBitWidth() > midwidth &&
+          prevUnsigned != midUnsigned && (midUnsigned || prevwidth == midwidth))
+        return rewriter.notifyMatchFailure(op, "first convert changes values");
+
       if (prev.getType() == op.getType()) {
         rewriter.replaceOp(op, prev);
         return success();
@@ -11221,8 +11232,20 @@ struct ConvertIotaSimplify
       return failure();
 
     auto targetType = convertOp.getType();
-    if (!targetType.getElementType().isInteger())
+    if (!targetType.getElementType().isInteger() ||
+        targetType.getElementType().isInteger(1))
       return failure();
+
+    // An iota longer than its type can count wraps around, which an iota of a
+    // wider type does not.
+    if (auto type = dyn_cast<IntegerType>(iota.getType().getElementType())) {
+      int64_t extent = iota.getType().getDimSize(iota.getIotaDimension());
+      unsigned valueBits =
+          type.isUnsignedInteger() ? type.getWidth() : type.getWidth() - 1;
+      if (extent > 0 && !llvm::isUIntN(valueBits, extent - 1) &&
+          targetType.getElementTypeBitWidth() > type.getWidth())
+        return rewriter.notifyMatchFailure(convertOp, "iota wraps around");
+    }
 
     rewriter.replaceOpWithNewOp<stablehlo::IotaOp>(convertOp, targetType,
                                                    iota.getIotaDimension());

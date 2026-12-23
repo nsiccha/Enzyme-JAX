@@ -709,22 +709,24 @@ getProvableIntegerRange(Value v, int depth = 0) {
             llvm::APSInt(hi, /*isUnsigned=*/false)};
   }
   if (auto mul = dyn_cast<stablehlo::MulOp>(def)) {
-    for (int i = 0; i < 2; ++i) {
-      SplatElementsAttr cs;
-      if (matchPattern(def->getOperand(i), m_Constant(&cs))) {
-        auto a = getProvableIntegerRange(def->getOperand(1 - i), depth + 1);
-        APInt c = cs.getSplatValue<APInt>();
-        bool ov1 = false, ov2 = false;
-        APInt p1 = isUns ? a.first.umul_ov(c, ov1) : a.first.smul_ov(c, ov1);
-        APInt p2 = isUns ? a.second.umul_ov(c, ov2) : a.second.smul_ov(c, ov2);
-        if (ov1 || ov2)
+    auto a = getProvableIntegerRange(mul.getLhs(), depth + 1);
+    auto b = getProvableIntegerRange(mul.getRhs(), depth + 1);
+    // The extreme products are products of the operands' bounds.
+    SmallVector<llvm::APSInt, 4> products;
+    for (const llvm::APSInt &x : {a.first, a.second}) {
+      for (const llvm::APSInt &y : {b.first, b.second}) {
+        bool overflow = false;
+        APInt product = isUns ? x.umul_ov(y, overflow) : x.smul_ov(y, overflow);
+        if (overflow)
           return typeRange();
-        if (isUns || c.isNonNegative())
-          return {llvm::APSInt(p1, isUns), llvm::APSInt(p2, isUns)};
-        return {llvm::APSInt(p2, isUns), llvm::APSInt(p1, isUns)};
+        products.emplace_back(product, isUns);
       }
     }
-    return typeRange();
+    auto [lo, hi] = std::minmax_element(products.begin(), products.end());
+    // A square has no negative values, although a.first * a.second can be one.
+    if (mul.getLhs() == mul.getRhs() && lo->isNegative())
+      return {llvm::APSInt(APInt::getZero(width), isUns), *hi};
+    return {*lo, *hi};
   }
   return typeRange();
 }
