@@ -659,6 +659,13 @@ getBoundsFromIR(Value val, unsigned bitWidth) {
                         bounds->second.extOrTrunc(bitWidth));
 }
 
+/// Returns true if values of `ty` are ordered and extended as unsigned. `i1` is
+/// a boolean in StableHLO (0 or 1, zero-extended), not a signed integer holding
+/// -1 or 0, but `IntegerType::isUnsigned()` is false for it.
+inline bool isUnsignedOrBool(IntegerType ty) {
+  return ty.isUnsigned() || ty.getWidth() == 1;
+}
+
 /// Largest number of elements of a non-splat constant that analyses scan.
 inline constexpr int64_t kMaxNonSplatConstantElements = 4096;
 
@@ -672,7 +679,7 @@ getProvableIntegerRange(Value v, int depth = 0) {
   unsigned width = ety.getWidth();
   // i1 is a boolean in StableHLO, holding 0 or 1 (convert zero-extends it),
   // not a signed integer holding -1 or 0.
-  bool isUns = ety.isUnsignedInteger() || width == 1;
+  bool isUns = isUnsignedOrBool(ety);
   auto typeRange = [&]() -> std::pair<llvm::APSInt, llvm::APSInt> {
     if (isUns)
       return {llvm::APSInt(APInt::getZero(width), /*isUnsigned=*/true),
@@ -1528,9 +1535,9 @@ std::optional<IotaLikeTensor> detectIotaLikeTensor(mlir::Value tensor);
 // The values of the integer computation `v` when it is built of constants
 // (and iotas, when `iotas`) alone, through elementwise integer arithmetic,
 // comparisons, selects and conversions, and reshapes, broadcasts, transposes,
-// slices and concatenations, as the reference interpreter would compute them;
-// none when it is not, or when its semantics are not plain (a divide by zero,
-// a shift past the width, arithmetic on booleans).
+// slices, pads and concatenations, as the reference interpreter would compute
+// them; none when it is not, or when its semantics are not plain (a divide by
+// zero, a shift past the width, arithmetic on booleans).
 // Each value on the way is computed on at most `maxElements` elements, except
 // that a value the operands of which are all splats is computed on one
 // element, whatever its size.

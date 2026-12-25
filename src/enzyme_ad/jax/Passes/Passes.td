@@ -243,7 +243,19 @@ def EnzymeHLOOptPass : Pass<"enzyme-hlo-opt"> {
         /*CLI argument=*/"structured_tensors_detection",
         /*type=*/"bool",
         /*default=*/"false",
-        /*description=*/"Enable detection of structured tensor operations (syrk, symm, etc.)">
+        /*description=*/"Enable detection of structured tensor operations (syrk, symm, etc.)">,
+    Option<
+        /*C++ variable name=*/"dot_general_precision",
+        /*CLI argument=*/"dot_general_precision",
+        /*type=*/"int64_t",
+        /*default=*/"0",
+        /*description=*/"Precision config for formed dot_general ops (0=default/omitted, 1=HIGH, 2=HIGHEST)">,
+    Option<
+        /*C++ variable name=*/"convolution_precision",
+        /*CLI argument=*/"convolution_precision",
+        /*type=*/"int64_t",
+        /*default=*/"0",
+        /*description=*/"Precision config for formed convolution ops (0=default/omitted, 1=HIGH, 2=HIGHEST)">
   ];
 }
 
@@ -571,6 +583,7 @@ def ConvertPolygeistToLLVM
     "arith::ArithDialect",
     "cf::ControlFlowDialect",
     "scf::SCFDialect",
+    "NVVM::NVVMDialect",
     "ROCDL::ROCDLDialect"
   ];
   let options =
@@ -844,6 +857,12 @@ def LowerEnzymeXLABLASPass : Pass<"lower-enzymexla-blas"> {
         /*type=*/"int",
         /*default=*/"64",
         /*description=*/"Blas int width (32 or 64). Only used for CPU backend.">,
+    Option<
+        /*C++ variable name=*/"dot_general_precision",
+        /*CLI argument=*/"dot_general_precision",
+        /*type=*/"int64_t",
+        /*default=*/"0",
+        /*description=*/"Fallback precision config for dot_general ops emitted during BLAS lowering (0=default/omitted, 1=HIGH, 2=HIGHEST)">,
   ];
 }
 
@@ -956,6 +975,16 @@ def RaiseTritonCustomCallPass : Pass<"raise-triton-custom-call"> {
     "mlir::enzymexla::triton_ext::TritonExtDialect",
     "stablehlo::StablehloDialect"
   ];
+}
+
+def MarkJITCallCommandBufferCompatible
+    : Pass<"mark-jit-call-command-buffer-compatible", "mlir::ModuleOp"> {
+  let summary = "Mark jit_calls that can be recorded into a CUDA graph";
+  let description = [{
+    Attaches `enzymexla.command_buffer_compatible` to each jit_call whose
+    kernel launches can be captured once into a command buffer and
+    replayed for the same arguments.
+  }];
 }
 
 def LowerJITPass : Pass<"lower-jit"> {

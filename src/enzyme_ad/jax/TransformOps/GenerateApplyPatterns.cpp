@@ -139,14 +139,21 @@ LogicalResult parseTransform(OpBuilder &builder, Location loc,
     }
 
     int64_t parameter = -1;
+    int64_t precision = -1;
     if (remainder.starts_with("(")) {
       if (!remainder.ends_with(")")) {
         return ::emitError(loc)
                << "couldn't find the closing ')' in " << remainder;
       }
       StringRef parameterStr = remainder.drop_front().drop_back();
-      if (parameterStr.getAsInteger(0, parameter)) {
+      auto [firstStr, secondStr] = parameterStr.split(',');
+      if (firstStr.trim().getAsInteger(0, parameter)) {
         return ::emitError(loc) << "couldn't parse parameter: " << parameterStr;
+      }
+      if (!secondStr.empty()) {
+        if (secondStr.trim().getAsInteger(0, precision)) {
+          return ::emitError(loc) << "couldn't parse precision: " << secondStr;
+        }
       }
     }
 
@@ -194,7 +201,8 @@ LogicalResult parseTransform(OpBuilder &builder, Location loc,
           opName == "no_nan_compare_abs" || opName == "abs_of_exp_simplify" ||
           opName == "dot_general_simplify" || opName == "not_compare" ||
           opName == "common_compare_expression_rewrite" ||
-          opName == "square_abs_simplify" ||
+          opName == "square_abs_simplify" || opName == "mul_zero_pad" ||
+          opName == "div_zero_pad" || opName == "binop_pad_to_concat_mul" ||
           opName == "self_subtract_to_convolution_like" ||
           opName == "self_add_to_convolution_like" ||
           opName == "self_mul_to_convolution_like")
@@ -202,6 +210,8 @@ LogicalResult parseTransform(OpBuilder &builder, Location loc,
       else
         state.addAttribute("parameter", builder.getI64IntegerAttr(parameter));
     }
+    if (precision != -1)
+      state.addAttribute("precision", builder.getI64IntegerAttr(precision));
     builder.create(state);
   }
   return success();
