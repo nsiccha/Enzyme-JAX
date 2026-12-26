@@ -23,8 +23,8 @@ class PipelineOptionsTest(unittest.TestCase):
                 args = native.call_args.args
                 # The native signature gives detection and transformation their
                 # own flags, immediately after the communication flags.
-                self.assertEqual(len(args), 31)
-                self.assertEqual(args[17:19], (detection, transforms))
+                self.assertEqual(len(args), 33)
+                self.assertEqual(args[18:20], (detection, transforms))
 
     def test_explicit_propagation_options(self):
         omitted = object()
