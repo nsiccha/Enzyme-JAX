@@ -3,14 +3,14 @@
   "line": {
     "repo": "nsiccha/Enzyme-JAX",
     "ref": "dogfood",
-    "sha": "457271094c7f866d500b97baa9bd14e91be89523"
+    "sha": "3978bc2402c8e4c3653e4e574af7ccaf5804d51d"
   },
   "upstream": {
     "repo": "EnzymeAD/Enzyme-JAX",
     "ref": "main",
-    "sha": "628b9fa3b8bc258487abbdf73c4e879747c4e78e"
+    "sha": "38ea5bbcff0bfe2da75a27b194dfc2633be40788"
   },
-  "prepared_at": "2026-12-21T20:13:14+00:00",
+  "prepared_at": "2026-12-26T22:31:30+00:00",
   "problems": [
     {
       "id": "triangular-solve-ad",
@@ -79,7 +79,7 @@
         {
           "name": "Enzyme source",
           "repo": "nsiccha/Enzyme",
-          "sha": "a5a65a96308a678c0d7897d98520214cfbaafb9d",
+          "sha": "b0536e126315d3889b3223cc277f69288ca970b9",
           "why": "The opt-in Reactant stack selects this compiler revision."
         }
       ],
@@ -238,6 +238,24 @@
             "test/lit_tests/diffrules/stablehlo/triangular_solve.mlir"
           ],
           "native_build": "e6198f8f179ee5d95b7722b342478b5f5004ad0e3cd6ea84cba58e38a596d6ea"
+        },
+        {
+          "base": "38ea5bbcff0bfe2da75a27b194dfc2633be40788",
+          "result": "passed",
+          "detail": "LLVM 24 CPU optimizer built from Enzyme-JAX eb34f8439be7e9f9f008d5a171857d9ca47515dc and Enzyme b0536e126315d3889b3223cc277f69288ca970b9. The fixtures are those of the index line 3978bc2402c8, which differs from the built commit only in test/test_pipeline_options.py. The listed fixtures recorded PASS.",
+          "tests": [
+            "test/lit_tests/diffrules/stablehlo/triangular_solve-complex-adjoint.mlir",
+            "test/lit_tests/diffrules/stablehlo/triangular_solve-complex-left-lower.mlir",
+            "test/lit_tests/diffrules/stablehlo/triangular_solve-complex-left-upper.mlir",
+            "test/lit_tests/diffrules/stablehlo/triangular_solve-complex-right-lower.mlir",
+            "test/lit_tests/diffrules/stablehlo/triangular_solve-complex-right-upper.mlir",
+            "test/lit_tests/diffrules/stablehlo/triangular_solve-real-left-lower.mlir",
+            "test/lit_tests/diffrules/stablehlo/triangular_solve-real-left-upper.mlir",
+            "test/lit_tests/diffrules/stablehlo/triangular_solve-real-right-lower.mlir",
+            "test/lit_tests/diffrules/stablehlo/triangular_solve-real-right-upper.mlir",
+            "test/lit_tests/diffrules/stablehlo/triangular_solve.mlir"
+          ],
+          "native_build": "11db449ad62b70398cc00c31ab83646cb235de4261e8993de0370b640c8c0ae7"
         }
       ]
     },
@@ -297,7 +315,7 @@
         {
           "name": "Enzyme source",
           "repo": "nsiccha/Enzyme",
-          "sha": "a5a65a96308a678c0d7897d98520214cfbaafb9d",
+          "sha": "b0536e126315d3889b3223cc277f69288ca970b9",
           "why": "The opt-in Reactant stack selects this compiler revision."
         }
       ],
@@ -392,6 +410,16 @@
             "test/lit_tests/diffrules/stablehlo/triangular_solve.mlir"
           ],
           "native_build": "e6198f8f179ee5d95b7722b342478b5f5004ad0e3cd6ea84cba58e38a596d6ea"
+        },
+        {
+          "base": "38ea5bbcff0bfe2da75a27b194dfc2633be40788",
+          "result": "passed",
+          "detail": "LLVM 24 CPU optimizer built from Enzyme-JAX eb34f8439be7e9f9f008d5a171857d9ca47515dc and Enzyme b0536e126315d3889b3223cc277f69288ca970b9. The fixtures are those of the index line 3978bc2402c8, which differs from the built commit only in test/test_pipeline_options.py. The listed fixtures recorded PASS.",
+          "tests": [
+            "test/lit_tests/diffrules/stablehlo/cholesky.mlir",
+            "test/lit_tests/diffrules/stablehlo/triangular_solve.mlir"
+          ],
+          "native_build": "11db449ad62b70398cc00c31ab83646cb235de4261e8993de0370b640c8c0ae7"
         }
       ]
     },
@@ -438,7 +466,7 @@
         {
           "name": "Enzyme source",
           "repo": "nsiccha/Enzyme",
-          "sha": "a5a65a96308a678c0d7897d98520214cfbaafb9d",
+          "sha": "b0536e126315d3889b3223cc277f69288ca970b9",
           "why": "The opt-in Reactant stack selects this compiler revision."
         }
       ],
@@ -525,6 +553,15 @@
             "test/lit_tests/diffrules/enzymexla/lu.mlir"
           ],
           "native_build": "e6198f8f179ee5d95b7722b342478b5f5004ad0e3cd6ea84cba58e38a596d6ea"
+        },
+        {
+          "base": "38ea5bbcff0bfe2da75a27b194dfc2633be40788",
+          "result": "passed",
+          "detail": "LLVM 24 CPU optimizer built from Enzyme-JAX eb34f8439be7e9f9f008d5a171857d9ca47515dc and Enzyme b0536e126315d3889b3223cc277f69288ca970b9. The fixtures are those of the index line 3978bc2402c8, which differs from the built commit only in test/test_pipeline_options.py. The listed fixtures recorded PASS.",
+          "tests": [
+            "test/lit_tests/diffrules/enzymexla/lu.mlir"
+          ],
+          "native_build": "11db449ad62b70398cc00c31ab83646cb235de4261e8993de0370b640c8c0ae7"
         }
       ]
     },
@@ -588,7 +625,7 @@
         {
           "name": "Enzyme source",
           "repo": "nsiccha/Enzyme",
-          "sha": "a5a65a96308a678c0d7897d98520214cfbaafb9d",
+          "sha": "b0536e126315d3889b3223cc277f69288ca970b9",
           "why": "The opt-in Reactant stack selects this compiler revision."
         }
       ],
@@ -683,6 +720,15 @@
             "test/lit_tests/diffrules/enzymexla/svd.mlir"
           ],
           "native_build": "e6198f8f179ee5d95b7722b342478b5f5004ad0e3cd6ea84cba58e38a596d6ea"
+        },
+        {
+          "base": "38ea5bbcff0bfe2da75a27b194dfc2633be40788",
+          "result": "passed",
+          "detail": "LLVM 24 CPU optimizer built from Enzyme-JAX eb34f8439be7e9f9f008d5a171857d9ca47515dc and Enzyme b0536e126315d3889b3223cc277f69288ca970b9. The fixtures are those of the index line 3978bc2402c8, which differs from the built commit only in test/test_pipeline_options.py. The listed fixtures recorded PASS.",
+          "tests": [
+            "test/lit_tests/diffrules/enzymexla/svd.mlir"
+          ],
+          "native_build": "11db449ad62b70398cc00c31ab83646cb235de4261e8993de0370b640c8c0ae7"
         }
       ],
       "draft": {
@@ -728,16 +774,23 @@
             "original": [
               "4eabe279a764a22ae61617d09db440d2a538bd69"
             ]
+          },
+          {
+            "sha": "89bd1ae528c0c495ccd643b33e9e463afb0146a0",
+            "title": "Cover ConvertConvertFloat with one test file",
+            "original": [
+              "89bd1ae528c0c495ccd643b33e9e463afb0146a0"
+            ]
           }
         ],
-        "why_together": "Upstream’s conversion guard and regression cases replace the local implementation."
+        "why_together": "The first commit corrects the rewrite. The second moves its test cases into one file."
       },
       "depends_on": [],
       "requires": [
         {
           "name": "Enzyme source",
           "repo": "nsiccha/Enzyme",
-          "sha": "a5a65a96308a678c0d7897d98520214cfbaafb9d",
+          "sha": "b0536e126315d3889b3223cc277f69288ca970b9",
           "why": "The opt-in Reactant stack selects this compiler revision."
         }
       ],
@@ -821,6 +874,16 @@
             "test/lit_tests/convertconvert_float.mlir"
           ],
           "native_build": "e6198f8f179ee5d95b7722b342478b5f5004ad0e3cd6ea84cba58e38a596d6ea"
+        },
+        {
+          "base": "38ea5bbcff0bfe2da75a27b194dfc2633be40788",
+          "result": "passed",
+          "detail": "LLVM 24 CPU optimizer built from Enzyme-JAX eb34f8439be7e9f9f008d5a171857d9ca47515dc and Enzyme b0536e126315d3889b3223cc277f69288ca970b9. The fixtures are those of the index line 3978bc2402c8, which differs from the built commit only in test/test_pipeline_options.py. The listed fixtures recorded PASS.",
+          "tests": [
+            "test/lit_tests/convertconvert.mlir",
+            "test/lit_tests/convertconvert_float.mlir"
+          ],
+          "native_build": "11db449ad62b70398cc00c31ab83646cb235de4261e8993de0370b640c8c0ae7"
         }
       ],
       "draft": null
@@ -886,7 +949,7 @@
         {
           "name": "Enzyme source",
           "repo": "nsiccha/Enzyme",
-          "sha": "a5a65a96308a678c0d7897d98520214cfbaafb9d",
+          "sha": "b0536e126315d3889b3223cc277f69288ca970b9",
           "why": "The opt-in Reactant stack selects this compiler revision."
         }
       ],
@@ -964,6 +1027,16 @@
             "test/lit_tests/nonan_compare_abs_complex.mlir"
           ],
           "native_build": "e6198f8f179ee5d95b7722b342478b5f5004ad0e3cd6ea84cba58e38a596d6ea"
+        },
+        {
+          "base": "38ea5bbcff0bfe2da75a27b194dfc2633be40788",
+          "result": "passed",
+          "detail": "LLVM 24 CPU optimizer built from Enzyme-JAX eb34f8439be7e9f9f008d5a171857d9ca47515dc and Enzyme b0536e126315d3889b3223cc277f69288ca970b9. The fixtures are those of the index line 3978bc2402c8, which differs from the built commit only in test/test_pipeline_options.py. The listed fixtures recorded PASS.",
+          "tests": [
+            "test/lit_tests/diffrules/stablehlo/abs.mlir",
+            "test/lit_tests/nonan_compare_abs_complex.mlir"
+          ],
+          "native_build": "11db449ad62b70398cc00c31ab83646cb235de4261e8993de0370b640c8c0ae7"
         }
       ]
     },
@@ -1024,7 +1097,7 @@
         {
           "name": "Enzyme source",
           "repo": "nsiccha/Enzyme",
-          "sha": "a5a65a96308a678c0d7897d98520214cfbaafb9d",
+          "sha": "b0536e126315d3889b3223cc277f69288ca970b9",
           "why": "The opt-in Reactant stack selects this compiler revision."
         }
       ],
@@ -1108,6 +1181,16 @@
             "test/lit_tests/diffrules/stablehlo/reduce_mul_complex.mlir"
           ],
           "native_build": "e6198f8f179ee5d95b7722b342478b5f5004ad0e3cd6ea84cba58e38a596d6ea"
+        },
+        {
+          "base": "38ea5bbcff0bfe2da75a27b194dfc2633be40788",
+          "result": "passed",
+          "detail": "LLVM 24 CPU optimizer built from Enzyme-JAX eb34f8439be7e9f9f008d5a171857d9ca47515dc and Enzyme b0536e126315d3889b3223cc277f69288ca970b9. The fixtures are those of the index line 3978bc2402c8, which differs from the built commit only in test/test_pipeline_options.py. The listed fixtures recorded PASS.",
+          "tests": [
+            "test/lit_tests/diffrules/stablehlo/reduce_mul.mlir",
+            "test/lit_tests/diffrules/stablehlo/reduce_mul_complex.mlir"
+          ],
+          "native_build": "11db449ad62b70398cc00c31ab83646cb235de4261e8993de0370b640c8c0ae7"
         }
       ]
     },
@@ -1164,7 +1247,7 @@
         {
           "name": "Enzyme source",
           "repo": "nsiccha/Enzyme",
-          "sha": "a5a65a96308a678c0d7897d98520214cfbaafb9d",
+          "sha": "b0536e126315d3889b3223cc277f69288ca970b9",
           "why": "The opt-in Reactant stack selects this compiler revision."
         }
       ],
@@ -1268,6 +1351,15 @@
             "test/lit_tests/linalg/lapack/getrf_tall.mlir"
           ],
           "native_build": "e6198f8f179ee5d95b7722b342478b5f5004ad0e3cd6ea84cba58e38a596d6ea"
+        },
+        {
+          "base": "38ea5bbcff0bfe2da75a27b194dfc2633be40788",
+          "result": "passed",
+          "detail": "LLVM 24 CPU optimizer built from Enzyme-JAX eb34f8439be7e9f9f008d5a171857d9ca47515dc and Enzyme b0536e126315d3889b3223cc277f69288ca970b9. The fixtures are those of the index line 3978bc2402c8, which differs from the built commit only in test/test_pipeline_options.py. The listed fixtures recorded PASS.",
+          "tests": [
+            "test/lit_tests/linalg/lapack/getrf_tall.mlir"
+          ],
+          "native_build": "11db449ad62b70398cc00c31ab83646cb235de4261e8993de0370b640c8c0ae7"
         }
       ]
     },
@@ -1363,7 +1455,7 @@
         {
           "name": "Enzyme source",
           "repo": "nsiccha/Enzyme",
-          "sha": "a5a65a96308a678c0d7897d98520214cfbaafb9d",
+          "sha": "b0536e126315d3889b3223cc277f69288ca970b9",
           "why": "The opt-in Reactant stack selects this compiler revision."
         }
       ],
@@ -1449,6 +1541,15 @@
             "test/lit_tests/reducepad.mlir"
           ],
           "native_build": "e6198f8f179ee5d95b7722b342478b5f5004ad0e3cd6ea84cba58e38a596d6ea"
+        },
+        {
+          "base": "38ea5bbcff0bfe2da75a27b194dfc2633be40788",
+          "result": "passed",
+          "detail": "LLVM 24 CPU optimizer built from Enzyme-JAX eb34f8439be7e9f9f008d5a171857d9ca47515dc and Enzyme b0536e126315d3889b3223cc277f69288ca970b9. The fixtures are those of the index line 3978bc2402c8, which differs from the built commit only in test/test_pipeline_options.py. The listed fixtures recorded PASS.",
+          "tests": [
+            "test/lit_tests/reducepad.mlir"
+          ],
+          "native_build": "11db449ad62b70398cc00c31ab83646cb235de4261e8993de0370b640c8c0ae7"
         }
       ]
     },
@@ -1494,7 +1595,7 @@
         {
           "name": "Enzyme source",
           "repo": "nsiccha/Enzyme",
-          "sha": "a5a65a96308a678c0d7897d98520214cfbaafb9d",
+          "sha": "b0536e126315d3889b3223cc277f69288ca970b9",
           "why": "The opt-in Reactant stack selects this compiler revision."
         }
       ],
@@ -1578,6 +1679,16 @@
             "test/lit_tests/reshapedynamicslice.mlir"
           ],
           "native_build": "e6198f8f179ee5d95b7722b342478b5f5004ad0e3cd6ea84cba58e38a596d6ea"
+        },
+        {
+          "base": "38ea5bbcff0bfe2da75a27b194dfc2633be40788",
+          "result": "passed",
+          "detail": "LLVM 24 CPU optimizer built from Enzyme-JAX eb34f8439be7e9f9f008d5a171857d9ca47515dc and Enzyme b0536e126315d3889b3223cc277f69288ca970b9. The fixtures are those of the index line 3978bc2402c8, which differs from the built commit only in test/test_pipeline_options.py. The listed fixtures recorded PASS.",
+          "tests": [
+            "test/lit_tests/reshapedus_unchanged.mlir",
+            "test/lit_tests/reshapedynamicslice.mlir"
+          ],
+          "native_build": "11db449ad62b70398cc00c31ab83646cb235de4261e8993de0370b640c8c0ae7"
         }
       ]
     },
@@ -1627,7 +1738,7 @@
         {
           "name": "Enzyme source",
           "repo": "nsiccha/Enzyme",
-          "sha": "a5a65a96308a678c0d7897d98520214cfbaafb9d",
+          "sha": "b0536e126315d3889b3223cc277f69288ca970b9",
           "why": "The opt-in Reactant stack selects this compiler revision."
         }
       ],
@@ -1735,6 +1846,19 @@
             "test/lit_tests/while_pad_induction_reduction.mlir"
           ],
           "native_build": "e6198f8f179ee5d95b7722b342478b5f5004ad0e3cd6ea84cba58e38a596d6ea"
+        },
+        {
+          "base": "38ea5bbcff0bfe2da75a27b194dfc2633be40788",
+          "result": "passed",
+          "detail": "LLVM 24 CPU optimizer built from Enzyme-JAX eb34f8439be7e9f9f008d5a171857d9ca47515dc and Enzyme b0536e126315d3889b3223cc277f69288ca970b9. The fixtures are those of the index line 3978bc2402c8, which differs from the built commit only in test/test_pipeline_options.py. The listed fixtures recorded PASS.",
+          "tests": [
+            "test/lit_tests/autobatching/loop_to_reduce.mlir",
+            "test/lit_tests/dotsimplify.mlir",
+            "test/lit_tests/exponential_minus_one_simplify.mlir",
+            "test/lit_tests/selfsubtract.mlir",
+            "test/lit_tests/while_pad_induction_reduction.mlir"
+          ],
+          "native_build": "11db449ad62b70398cc00c31ab83646cb235de4261e8993de0370b640c8c0ae7"
         }
       ]
     },
@@ -1784,7 +1908,7 @@
         {
           "name": "Enzyme source",
           "repo": "nsiccha/Enzyme",
-          "sha": "a5a65a96308a678c0d7897d98520214cfbaafb9d",
+          "sha": "b0536e126315d3889b3223cc277f69288ca970b9",
           "why": "The opt-in Reactant stack selects this compiler revision."
         }
       ],
@@ -1860,6 +1984,15 @@
             "test/lit_tests/linalg/lapack/gesdd_complex.mlir"
           ],
           "native_build": "e6198f8f179ee5d95b7722b342478b5f5004ad0e3cd6ea84cba58e38a596d6ea"
+        },
+        {
+          "base": "38ea5bbcff0bfe2da75a27b194dfc2633be40788",
+          "result": "passed",
+          "detail": "LLVM 24 CPU optimizer built from Enzyme-JAX eb34f8439be7e9f9f008d5a171857d9ca47515dc and Enzyme b0536e126315d3889b3223cc277f69288ca970b9. The fixtures are those of the index line 3978bc2402c8, which differs from the built commit only in test/test_pipeline_options.py. The listed fixtures recorded PASS.",
+          "tests": [
+            "test/lit_tests/linalg/lapack/gesdd_complex.mlir"
+          ],
+          "native_build": "11db449ad62b70398cc00c31ab83646cb235de4261e8993de0370b640c8c0ae7"
         }
       ]
     },
@@ -1867,9 +2000,18 @@
       "id": "strided-dot-result-extents",
       "role": "fix",
       "title": "Strided slices through a dot product lose the last element",
-      "summary": "An exclusive limit that is between strides rounds up. The regression covers left, right and batch extents.",
+      "summary": "An exclusive limit that is between strides rounds up. The regression covers left, right and batch extents. Upstream made the same correction in #4283, which this build uses.",
       "repairs": [],
-      "upstream_refs": [],
+      "upstream_refs": [
+        {
+          "url": "https://github.com/EnzymeAD/Enzyme-JAX/pull/4283",
+          "relation": "superseded-by"
+        },
+        {
+          "url": "https://github.com/EnzymeAD/Enzyme-JAX/pull/4107",
+          "relation": "related"
+        }
+      ],
       "fix": {
         "branch": "dogfood",
         "commits": [
@@ -1879,9 +2021,16 @@
             "original": [
               "501c98ab23d8af19909e2f4168ea553870329d7b"
             ]
+          },
+          {
+            "sha": "89c1f1840a1b3e08d46560dfc8ddcf5f2db7ba72",
+            "title": "SliceDotGeneral, SliceReshapeElementwise: fix strided result shapes (#4283)",
+            "original": [
+              "89c1f1840a1b3e08d46560dfc8ddcf5f2db7ba72"
+            ]
           }
         ],
-        "why_together": "These changes implement the behavior described above and supply its regression coverage on dogfood."
+        "why_together": "The first commit rounds the extents up and adds a fixture. The second is upstream #4283 with the same correction. Our fixture stays because it covers more shapes."
       },
       "validation": [
         {
@@ -1955,10 +2104,23 @@
             "test/lit_tests/slicedotgeneral_strided_extents.mlir"
           ],
           "native_build": "e6198f8f179ee5d95b7722b342478b5f5004ad0e3cd6ea84cba58e38a596d6ea"
+        },
+        {
+          "base": "38ea5bbcff0bfe2da75a27b194dfc2633be40788",
+          "result": "passed",
+          "detail": "LLVM 24 CPU optimizer built from Enzyme-JAX eb34f8439be7e9f9f008d5a171857d9ca47515dc and Enzyme b0536e126315d3889b3223cc277f69288ca970b9. The fixtures are those of the index line 3978bc2402c8, which differs from the built commit only in test/test_pipeline_options.py. The listed fixtures recorded PASS.",
+          "tests": [
+            "test/lit_tests/slicedotgeneral.mlir",
+            "test/lit_tests/slicedotgeneral_strided_extents.mlir",
+            "test/lit_tests/slicereshapedotgeneral.mlir",
+            "test/lit_tests/slicereshapeelem.mlir"
+          ],
+          "native_build": "11db449ad62b70398cc00c31ab83646cb235de4261e8993de0370b640c8c0ae7"
         }
       ],
       "requires": [],
-      "depends_on": []
+      "depends_on": [],
+      "draft": null
     },
     {
       "id": "checkpoint-replay",
@@ -2136,6 +2298,20 @@
             "test/lit_tests/while_repeated_induction_reduction.mlir"
           ],
           "native_build": "e6198f8f179ee5d95b7722b342478b5f5004ad0e3cd6ea84cba58e38a596d6ea"
+        },
+        {
+          "base": "38ea5bbcff0bfe2da75a27b194dfc2633be40788",
+          "result": "passed",
+          "detail": "LLVM 24 CPU optimizer built from Enzyme-JAX eb34f8439be7e9f9f008d5a171857d9ca47515dc and Enzyme b0536e126315d3889b3223cc277f69288ca970b9. The fixtures are those of the index line 3978bc2402c8, which differs from the built commit only in test/test_pipeline_options.py. The listed fixtures recorded PASS.",
+          "tests": [
+            "test/lit_tests/checkpoint_requested_parallel.mlir",
+            "test/lit_tests/checkpoint_requested_unroll.mlir",
+            "test/lit_tests/diffrules/stablehlo/while_checkpointing_replayed_capture.mlir",
+            "test/lit_tests/if.mlir",
+            "test/lit_tests/slice_if_result_dominance.mlir",
+            "test/lit_tests/while_repeated_induction_reduction.mlir"
+          ],
+          "native_build": "11db449ad62b70398cc00c31ab83646cb235de4261e8993de0370b640c8c0ae7"
         }
       ],
       "requires": [],
@@ -2238,6 +2414,15 @@
             "test/lit_tests/while_affine_index_nested_loop.mlir"
           ],
           "native_build": "e6198f8f179ee5d95b7722b342478b5f5004ad0e3cd6ea84cba58e38a596d6ea"
+        },
+        {
+          "base": "38ea5bbcff0bfe2da75a27b194dfc2633be40788",
+          "result": "passed",
+          "detail": "LLVM 24 CPU optimizer built from Enzyme-JAX eb34f8439be7e9f9f008d5a171857d9ca47515dc and Enzyme b0536e126315d3889b3223cc277f69288ca970b9. The fixtures are those of the index line 3978bc2402c8, which differs from the built commit only in test/test_pipeline_options.py. The listed fixtures recorded PASS.",
+          "tests": [
+            "test/lit_tests/while_affine_index_nested_loop.mlir"
+          ],
+          "native_build": "11db449ad62b70398cc00c31ab83646cb235de4261e8993de0370b640c8c0ae7"
         }
       ],
       "requires": [],
@@ -2507,6 +2692,23 @@
             "test/lit_tests/preserve_loop_licm.mlir"
           ],
           "native_build": "e6198f8f179ee5d95b7722b342478b5f5004ad0e3cd6ea84cba58e38a596d6ea"
+        },
+        {
+          "base": "38ea5bbcff0bfe2da75a27b194dfc2633be40788",
+          "result": "passed",
+          "detail": "LLVM 24 CPU optimizer built from Enzyme-JAX eb34f8439be7e9f9f008d5a171857d9ca47515dc and Enzyme b0536e126315d3889b3223cc277f69288ca970b9. The fixtures are those of the index line 3978bc2402c8, which differs from the built commit only in test/test_pipeline_options.py. The listed fixtures recorded PASS.",
+          "tests": [
+            "test/lit_tests/batchtests/custom_call.mlir",
+            "test/lit_tests/batchtests/pad.mlir",
+            "test/lit_tests/batchtests/preserve_loop.mlir",
+            "test/lit_tests/diffrules/stablehlo/while_preserve_loop.mlir",
+            "test/lit_tests/diffrules/stablehlo/while_singleton_tensor_cache.mlir",
+            "test/lit_tests/preserve_control_flow_export.mlir",
+            "test/lit_tests/preserve_loop.mlir",
+            "test/lit_tests/preserve_loop_bounds.mlir",
+            "test/lit_tests/preserve_loop_licm.mlir"
+          ],
+          "native_build": "11db449ad62b70398cc00c31ab83646cb235de4261e8993de0370b640c8c0ae7"
         }
       ],
       "requires": [],
@@ -2654,6 +2856,16 @@
             "test/lit_tests/preserve_reduction_export.mlir"
           ],
           "native_build": "e6198f8f179ee5d95b7722b342478b5f5004ad0e3cd6ea84cba58e38a596d6ea"
+        },
+        {
+          "base": "38ea5bbcff0bfe2da75a27b194dfc2633be40788",
+          "result": "passed",
+          "detail": "LLVM 24 CPU optimizer built from Enzyme-JAX eb34f8439be7e9f9f008d5a171857d9ca47515dc and Enzyme b0536e126315d3889b3223cc277f69288ca970b9. The fixtures are those of the index line 3978bc2402c8, which differs from the built commit only in test/test_pipeline_options.py. The listed fixtures recorded PASS.",
+          "tests": [
+            "test/lit_tests/preserve_gather_order.mlir",
+            "test/lit_tests/preserve_reduction_export.mlir"
+          ],
+          "native_build": "11db449ad62b70398cc00c31ab83646cb235de4261e8993de0370b640c8c0ae7"
         }
       ],
       "requires": [],
@@ -2774,6 +2986,15 @@
             "test/lit_tests/while_early_exit_cache.mlir"
           ],
           "native_build": "e6198f8f179ee5d95b7722b342478b5f5004ad0e3cd6ea84cba58e38a596d6ea"
+        },
+        {
+          "base": "38ea5bbcff0bfe2da75a27b194dfc2633be40788",
+          "result": "passed",
+          "detail": "LLVM 24 CPU optimizer built from Enzyme-JAX eb34f8439be7e9f9f008d5a171857d9ca47515dc and Enzyme b0536e126315d3889b3223cc277f69288ca970b9. The fixtures are those of the index line 3978bc2402c8, which differs from the built commit only in test/test_pipeline_options.py. The listed fixtures recorded PASS.",
+          "tests": [
+            "test/lit_tests/while_early_exit_cache.mlir"
+          ],
+          "native_build": "11db449ad62b70398cc00c31ab83646cb235de4261e8993de0370b640c8c0ae7"
         }
       ],
       "requires": [],
@@ -2952,6 +3173,19 @@
             "test/lit_tests/while_if_nested_removal.mlir"
           ],
           "native_build": "e6198f8f179ee5d95b7722b342478b5f5004ad0e3cd6ea84cba58e38a596d6ea"
+        },
+        {
+          "base": "38ea5bbcff0bfe2da75a27b194dfc2633be40788",
+          "result": "passed",
+          "detail": "LLVM 24 CPU optimizer built from Enzyme-JAX eb34f8439be7e9f9f008d5a171857d9ca47515dc and Enzyme b0536e126315d3889b3223cc277f69288ca970b9. The fixtures are those of the index line 3978bc2402c8, which differs from the built commit only in test/test_pipeline_options.py. The listed fixtures recorded PASS.",
+          "tests": [
+            "test/lit_tests/diffrules/stablehlo/case.mlir",
+            "test/lit_tests/diffrules/stablehlo/case_remove.mlir",
+            "test/lit_tests/diffrules/stablehlo/if.mlir",
+            "test/lit_tests/diffrules/stablehlo/while_nested_if_adjoint.mlir",
+            "test/lit_tests/while_if_nested_removal.mlir"
+          ],
+          "native_build": "11db449ad62b70398cc00c31ab83646cb235de4261e8993de0370b640c8c0ae7"
         }
       ],
       "requires": [],
@@ -3068,6 +3302,15 @@
             "test/lit_tests/linalg/lapack/getrf_tall.mlir"
           ],
           "native_build": "e6198f8f179ee5d95b7722b342478b5f5004ad0e3cd6ea84cba58e38a596d6ea"
+        },
+        {
+          "base": "38ea5bbcff0bfe2da75a27b194dfc2633be40788",
+          "result": "passed",
+          "detail": "LLVM 24 CPU optimizer built from Enzyme-JAX eb34f8439be7e9f9f008d5a171857d9ca47515dc and Enzyme b0536e126315d3889b3223cc277f69288ca970b9. The fixtures are those of the index line 3978bc2402c8, which differs from the built commit only in test/test_pipeline_options.py. The listed fixtures recorded PASS.",
+          "tests": [
+            "test/lit_tests/linalg/lapack/getrf_tall.mlir"
+          ],
+          "native_build": "11db449ad62b70398cc00c31ab83646cb235de4261e8993de0370b640c8c0ae7"
         }
       ]
     },
@@ -3206,6 +3449,24 @@
             "test/lit_tests/diffrules/stablehlo/triangular_solve.mlir"
           ],
           "native_build": "e6198f8f179ee5d95b7722b342478b5f5004ad0e3cd6ea84cba58e38a596d6ea"
+        },
+        {
+          "base": "38ea5bbcff0bfe2da75a27b194dfc2633be40788",
+          "result": "passed",
+          "detail": "LLVM 24 CPU optimizer built from Enzyme-JAX eb34f8439be7e9f9f008d5a171857d9ca47515dc and Enzyme b0536e126315d3889b3223cc277f69288ca970b9. The fixtures are those of the index line 3978bc2402c8, which differs from the built commit only in test/test_pipeline_options.py. The listed fixtures recorded PASS.",
+          "tests": [
+            "test/lit_tests/diffrules/stablehlo/triangular_solve-complex-adjoint.mlir",
+            "test/lit_tests/diffrules/stablehlo/triangular_solve-complex-left-lower.mlir",
+            "test/lit_tests/diffrules/stablehlo/triangular_solve-complex-left-upper.mlir",
+            "test/lit_tests/diffrules/stablehlo/triangular_solve-complex-right-lower.mlir",
+            "test/lit_tests/diffrules/stablehlo/triangular_solve-complex-right-upper.mlir",
+            "test/lit_tests/diffrules/stablehlo/triangular_solve-real-left-lower.mlir",
+            "test/lit_tests/diffrules/stablehlo/triangular_solve-real-left-upper.mlir",
+            "test/lit_tests/diffrules/stablehlo/triangular_solve-real-right-lower.mlir",
+            "test/lit_tests/diffrules/stablehlo/triangular_solve-real-right-upper.mlir",
+            "test/lit_tests/diffrules/stablehlo/triangular_solve.mlir"
+          ],
+          "native_build": "11db449ad62b70398cc00c31ab83646cb235de4261e8993de0370b640c8c0ae7"
         }
       ]
     },
@@ -3359,6 +3620,19 @@
             "test/lit_tests/while_early_exit_cache.mlir"
           ],
           "native_build": "e6198f8f179ee5d95b7722b342478b5f5004ad0e3cd6ea84cba58e38a596d6ea"
+        },
+        {
+          "base": "38ea5bbcff0bfe2da75a27b194dfc2633be40788",
+          "result": "passed",
+          "detail": "LLVM 24 CPU optimizer built from Enzyme-JAX eb34f8439be7e9f9f008d5a171857d9ca47515dc and Enzyme b0536e126315d3889b3223cc277f69288ca970b9. The fixtures are those of the index line 3978bc2402c8, which differs from the built commit only in test/test_pipeline_options.py. The listed fixtures recorded PASS.",
+          "tests": [
+            "test/lit_tests/diffrules/stablehlo/while2.mlir",
+            "test/lit_tests/diffrules/stablehlo/while_data_dependent_constant_refs.mlir",
+            "test/lit_tests/diffrules/stablehlo/while_data_dependent_trip_count.mlir",
+            "test/lit_tests/diffrules/stablehlo/while_data_dependent_trip_count_effects.mlir",
+            "test/lit_tests/while_early_exit_cache.mlir"
+          ],
+          "native_build": "11db449ad62b70398cc00c31ab83646cb235de4261e8993de0370b640c8c0ae7"
         }
       ],
       "upstream_refs": [
@@ -3386,8 +3660,16 @@
               "b7e032ddec4e0c2122704372f0dd1b677113d700"
             ],
             "title": "WhileLoopInfo: count only integer loops, round a runtime trip count up"
+          },
+          {
+            "sha": "d8093e96b8c3a8742b580143348f04413184eda9",
+            "title": "While reverse: match an argument's increment in one place",
+            "original": [
+              "d8093e96b8c3a8742b580143348f04413184eda9"
+            ]
           }
-        ]
+        ],
+        "why_together": "The first commit corrects the trip count. The second finds the increment of a loop counter in one place, without a change in behavior."
       },
       "draft": {
         "title": "Reverse differentiation undercounts some StableHLO while loops",
@@ -3456,6 +3738,17 @@
             "test/lit_tests/diffrules/stablehlo/while_trip_count.mlir"
           ],
           "native_build": "e6198f8f179ee5d95b7722b342478b5f5004ad0e3cd6ea84cba58e38a596d6ea"
+        },
+        {
+          "base": "38ea5bbcff0bfe2da75a27b194dfc2633be40788",
+          "result": "passed",
+          "detail": "LLVM 24 CPU optimizer built from Enzyme-JAX eb34f8439be7e9f9f008d5a171857d9ca47515dc and Enzyme b0536e126315d3889b3223cc277f69288ca970b9. The fixtures are those of the index line 3978bc2402c8, which differs from the built commit only in test/test_pipeline_options.py. The listed fixtures recorded PASS.",
+          "tests": [
+            "test/lit_tests/diffrules/stablehlo/while_checkpointing_binomial_nested_full.mlir",
+            "test/lit_tests/diffrules/stablehlo/while_dyn.mlir",
+            "test/lit_tests/diffrules/stablehlo/while_trip_count.mlir"
+          ],
+          "native_build": "11db449ad62b70398cc00c31ab83646cb235de4261e8993de0370b640c8c0ae7"
         }
       ],
       "upstream_refs": [
@@ -3487,6 +3780,10 @@
         {
           "url": "https://github.com/EnzymeAD/Enzyme-JAX/pull/4178",
           "relation": "superseded-by"
+        },
+        {
+          "url": "https://github.com/EnzymeAD/Enzyme-JAX/pull/4273",
+          "relation": "related"
         }
       ],
       "fix": {
@@ -3541,6 +3838,15 @@
             "test/lit_tests/compare_range_fold.mlir"
           ],
           "native_build": "e6198f8f179ee5d95b7722b342478b5f5004ad0e3cd6ea84cba58e38a596d6ea"
+        },
+        {
+          "base": "38ea5bbcff0bfe2da75a27b194dfc2633be40788",
+          "result": "passed",
+          "detail": "LLVM 24 CPU optimizer built from Enzyme-JAX eb34f8439be7e9f9f008d5a171857d9ca47515dc and Enzyme b0536e126315d3889b3223cc277f69288ca970b9. The fixtures are those of the index line 3978bc2402c8, which differs from the built commit only in test/test_pipeline_options.py. The listed fixtures recorded PASS.",
+          "tests": [
+            "test/lit_tests/compare_range_fold.mlir"
+          ],
+          "native_build": "11db449ad62b70398cc00c31ab83646cb235de4261e8993de0370b640c8c0ae7"
         }
       ]
     },
@@ -3548,7 +3854,7 @@
       "id": "hlo-call-enzyme-dialect",
       "role": "fix",
       "title": "hlo_call refuses imported StableHLO that uses Enzyme's own dialect",
-      "summary": "hlo_call parsed its source with JAX's MLIR context, which does not register Enzyme's dialect. A module that contains enzyme.fwddiff, enzyme.autodiff or enzyme.ignore_derivatives was refused before it ran. hlo_call now reads the signature with unregistered dialects allowed. When the module uses Enzyme's dialect, its lowering pipeline first runs the enzyme pass, so the derivative operations become ordinary functions before any differentiation that JAX requests, and ends by removing the remaining Enzyme operations. Modules without Enzyme operations keep their pipelines.",
+      "summary": "hlo_call parsed its source with JAX's MLIR context, which does not register Enzyme's dialect. A module that contains enzyme.fwddiff, enzyme.autodiff or enzyme.ignore_derivatives was refused before it ran. hlo_call now reads the signature with unregistered dialects allowed. When the module uses Enzyme's dialect, its lowering pipeline first runs the enzyme pass, so the derivative operations become ordinary functions before any differentiation that JAX requests, and ends by removing the remaining Enzyme operations. Modules without Enzyme operations keep their pipelines. A module that differentiates a loop of unknown trip count, and jax.grad or jax.jvp of a module that uses enzyme.autodiff, need two more steps. Lower enzyme.binomial_progress in that pipeline, and remove the caches of the reverse pass before the outer differentiation.",
       "repairs": [],
       "upstream_refs": [],
       "fix": {
@@ -3560,16 +3866,30 @@
             "original": [
               "d4af0b1ceaf4252cdd75cb14f8f9ee1037857670"
             ]
+          },
+          {
+            "sha": "1576891072a99e78e1bed0ff385f736c19feafc2",
+            "title": "Lower enzyme.binomial_progress in imported HLO as well",
+            "original": [
+              "1576891072a99e78e1bed0ff385f736c19feafc2"
+            ]
+          },
+          {
+            "sha": "5de6d376403600361563a180a10958ae5d97848d",
+            "title": "Let JAX differentiate imported HLO that uses enzyme.autodiff",
+            "original": [
+              "5de6d376403600361563a180a10958ae5d97848d"
+            ]
           }
         ],
-        "why_together": "One commit changes how hlo_call parses and lowers such a module and adds the Python test with its Bazel target."
+        "why_together": "The first commit accepts and lowers Enzyme operations in imported HLO. The second also lowers the progress marker of a loop with an unknown trip count. The third removes the caches of the reverse pass before JAX differentiates the module."
       },
       "depends_on": [],
       "requires": [],
       "draft": {
         "title": "hlo_call cannot import StableHLO that contains enzyme.* operations",
-        "prepared_at": "2026-11-28T01:45:00+00:00",
-        "body": "`enzyme_ad.jax.hlo_call` parses the given module with JAX's MLIR context to read its signature. That context does not register Enzyme's dialect, so a module with `enzyme.fwddiff`, `enzyme.autodiff` or `enzyme.ignore_derivatives` is rejected before execution. Programs emitted by a frontend that already requests derivatives in the IR cannot be called from JAX.\n\nProposed change:\n\n- Read the signature with unregistered dialects allowed, so Enzyme operations in generic form parse. For custom assembly, inspect a copy lowered in Enzyme's own context.\n- When the module uses Enzyme's dialect, start its lowering pipeline with the `enzyme` pass, so `enzyme.fwddiff` and `enzyme.autodiff` become ordinary functions before any differentiation JAX requests wraps the module. End it with `remove-unnecessary-enzyme-ops`, so `enzyme.ignore_derivatives` acts as a stop gradient through that differentiation and is removed after it.\n- Leave the pipelines of modules without Enzyme operations unchanged.\n\n[test_hlo_enzyme_dialect.py](https://github.com/nsiccha/Enzyme-JAX/blob/d4af0b1ceaf4252cdd75cb14f8f9ee1037857670/test/test_hlo_enzyme_dialect.py) calls such modules through `hlo_call` and compares values, `jax.jvp` and `jax.vjp` results."
+        "prepared_at": "2026-12-26T22:31:03+00:00",
+        "body": "`enzyme_ad.jax.hlo_call` parses the given module with JAX's MLIR context to read its signature. That context does not register Enzyme's dialect, so a module with `enzyme.fwddiff`, `enzyme.autodiff` or `enzyme.ignore_derivatives` is rejected before execution. Programs emitted by a frontend that already requests derivatives in the IR cannot be called from JAX.\n\nProposed change:\n\n- Read the signature with unregistered dialects allowed, so Enzyme operations in generic form parse. For custom assembly, inspect a copy lowered in Enzyme's own context.\n- When the module uses Enzyme's dialect, start its lowering pipeline with the `enzyme` pass, so `enzyme.fwddiff` and `enzyme.autodiff` become ordinary functions before any differentiation JAX requests wraps the module. End it with `remove-unnecessary-enzyme-ops`, so `enzyme.ignore_derivatives` acts as a stop gradient through that differentiation and is removed after it.\n- Leave the pipelines of modules without Enzyme operations unchanged.\n\n[test_hlo_enzyme_dialect.py](https://github.com/nsiccha/Enzyme-JAX/blob/d4af0b1ceaf4252cdd75cb14f8f9ee1037857670/test/test_hlo_enzyme_dialect.py) calls such modules through `hlo_call` and compares values, `jax.jvp` and `jax.vjp` results.\n\nA module that differentiates a loop of unknown trip count, and jax.grad or jax.jvp of a module that uses enzyme.autodiff, need two more steps. Lower enzyme.binomial_progress in that pipeline, and remove the caches of the reverse pass before the outer differentiation."
       },
       "validation": [
         {
@@ -3607,6 +3927,24 @@
             "test/test_hlo_enzyme_dialect.py"
           ],
           "native_build": "9765d1c292966571c2a2b3b2c42628a1e69c89d7636b05e096876205e49decdd"
+        },
+        {
+          "base": "38ea5bbcff0bfe2da75a27b194dfc2633be40788",
+          "result": "passed",
+          "detail": "//test:test_hlo_enzyme_dialect PASSED in 11.3s; 38 cases, 0 failures, 0 errors, 0 skipped; CPU only",
+          "tests": [
+            "test/test_hlo_enzyme_dialect.py"
+          ],
+          "native_build": "9eaeb5c3bc8ae1363be15f0e2c0cc5dc79488a17f1b8b72a9349f696137f096a"
+        },
+        {
+          "base": "38ea5bbcff0bfe2da75a27b194dfc2633be40788",
+          "result": "passed",
+          "detail": "//test:test_hlo_import_errors PASSED in 4.4s; 1 cases, 0 failures, 0 errors, 0 skipped; CPU only",
+          "tests": [
+            "test/test_hlo_import_errors.py"
+          ],
+          "native_build": "9eaeb5c3bc8ae1363be15f0e2c0cc5dc79488a17f1b8b72a9349f696137f096a"
         }
       ]
     },
@@ -3614,7 +3952,7 @@
       "id": "batched-reverse-dimensions",
       "role": "fix",
       "title": "A batched derivative of stablehlo.reverse flips the batch axis",
-      "summary": "When stablehlo.reverse differentiates several directions at once, axis zero holds the directions. Reversing that axis swaps their derivatives. Both derivative rules now shift each requested axis by one when the width exceeds one. Upstream #4263 made the same change after this build’s cutoff. This build uses the local fix.",
+      "summary": "When stablehlo.reverse differentiates several directions at once, axis zero holds the directions. Reversing that axis swaps their derivatives. The rules now shift each requested axis by one when the width exceeds one. Upstream made the same change in #4263, which this build uses.",
       "repairs": [],
       "upstream_refs": [
         {
@@ -3631,9 +3969,16 @@
             "original": [
               "c88e2ecce55f783efe2259349c88245254fa5b81"
             ]
+          },
+          {
+            "sha": "95e704a170120f48f21f687748e3157c29083457",
+            "title": "Fix vector forward mode of gather and reverse (#4263)",
+            "original": [
+              "95e704a170120f48f21f687748e3157c29083457"
+            ]
           }
         ],
-        "why_together": "One commit corrects the rule and adds an interpreter test and a check through hlo_call. The Python check uses the test file that the hlo_call problem adds."
+        "why_together": "The first commit corrects the rule and adds an interpreter test and a check through hlo_call. The second is upstream #4263 with the same correction, which also covers gather."
       },
       "depends_on": [
         "hlo-call-enzyme-dialect"
@@ -3712,6 +4057,26 @@
             "test/test_hlo_enzyme_dialect.py"
           ],
           "native_build": "9765d1c292966571c2a2b3b2c42628a1e69c89d7636b05e096876205e49decdd"
+        },
+        {
+          "base": "38ea5bbcff0bfe2da75a27b194dfc2633be40788",
+          "result": "passed",
+          "detail": "LLVM 24 CPU optimizer built from Enzyme-JAX eb34f8439be7e9f9f008d5a171857d9ca47515dc and Enzyme b0536e126315d3889b3223cc277f69288ca970b9. The fixtures are those of the index line 3978bc2402c8, which differs from the built commit only in test/test_pipeline_options.py. The listed fixtures recorded PASS.",
+          "tests": [
+            "test/lit_tests/diffrules/stablehlo/gather.mlir",
+            "test/lit_tests/diffrules/stablehlo/gather_reverse_vectormode.mlir",
+            "test/lit_tests/diffrules/stablehlo/reverse_batched.mlir"
+          ],
+          "native_build": "11db449ad62b70398cc00c31ab83646cb235de4261e8993de0370b640c8c0ae7"
+        },
+        {
+          "base": "38ea5bbcff0bfe2da75a27b194dfc2633be40788",
+          "result": "passed",
+          "detail": "//test:test_hlo_enzyme_dialect PASSED in 11.3s; 38 cases, 0 failures, 0 errors, 0 skipped; CPU only",
+          "tests": [
+            "test/test_hlo_enzyme_dialect.py"
+          ],
+          "native_build": "9eaeb5c3bc8ae1363be15f0e2c0cc5dc79488a17f1b8b72a9349f696137f096a"
         }
       ]
     },
@@ -3779,6 +4144,16 @@
             "test/lit_tests/diffrules/stablehlo/while6.mlir"
           ],
           "native_build": "e6198f8f179ee5d95b7722b342478b5f5004ad0e3cd6ea84cba58e38a596d6ea"
+        },
+        {
+          "base": "38ea5bbcff0bfe2da75a27b194dfc2633be40788",
+          "result": "passed",
+          "detail": "LLVM 24 CPU optimizer built from Enzyme-JAX eb34f8439be7e9f9f008d5a171857d9ca47515dc and Enzyme b0536e126315d3889b3223cc277f69288ca970b9. The fixtures are those of the index line 3978bc2402c8, which differs from the built commit only in test/test_pipeline_options.py. The listed fixtures recorded PASS.",
+          "tests": [
+            "test/lit_tests/add_zero_dus_to_dus.mlir",
+            "test/lit_tests/diffrules/stablehlo/while6.mlir"
+          ],
+          "native_build": "11db449ad62b70398cc00c31ab83646cb235de4261e8993de0370b640c8c0ae7"
         }
       ]
     },
@@ -3856,6 +4231,14 @@
           ],
           "result": "not-run",
           "detail": "CUDA library and device checks pending for the tested compiler pins"
+        },
+        {
+          "base": "38ea5bbcff0bfe2da75a27b194dfc2633be40788",
+          "tests": [
+            "CUDA 13.2.1 libReactantExtra loads"
+          ],
+          "result": "not-run",
+          "detail": "The CUDA library of these versions is built after the sweep's own checks. Its check on the card is still to come."
         }
       ]
     },
@@ -3875,9 +4258,16 @@
             "original": [
               "b28607da28e91ab8cd0f85c563522c992e574a83"
             ]
+          },
+          {
+            "sha": "3978bc2402c8e4c3653e4e574af7ccaf5804d51d",
+            "title": "Test the pipeline flags at their positions in the longer native call",
+            "original": [
+              "3978bc2402c8e4c3653e4e574af7ccaf5804d51d"
+            ]
           }
         ],
-        "why_together": "One commit fixes both call sites and adds a Python test that checks the native arguments without compiling a kernel."
+        "why_together": "The first commit forwards the options and tests their positions. The second moves the expected positions after upstream added two precision options to the native call."
       },
       "depends_on": [],
       "requires": [],
@@ -3913,6 +4303,15 @@
             "test/test_pipeline_options.py"
           ],
           "native_build": "9765d1c292966571c2a2b3b2c42628a1e69c89d7636b05e096876205e49decdd"
+        },
+        {
+          "base": "38ea5bbcff0bfe2da75a27b194dfc2633be40788",
+          "result": "passed",
+          "detail": "All 3 cases passed with the same wheel at 3978bc2402c8, run with the test program Bazel built for it; CPU only. The first run failed because the test still expected 31 arguments, and upstream had added two.",
+          "tests": [
+            "test/test_pipeline_options.py"
+          ],
+          "native_build": "9eaeb5c3bc8ae1363be15f0e2c0cc5dc79488a17f1b8b72a9349f696137f096a"
         }
       ]
     },
@@ -3967,6 +4366,15 @@
             "test/test_hlo_import_errors.py"
           ],
           "native_build": "9765d1c292966571c2a2b3b2c42628a1e69c89d7636b05e096876205e49decdd"
+        },
+        {
+          "base": "38ea5bbcff0bfe2da75a27b194dfc2633be40788",
+          "result": "passed",
+          "detail": "//test:test_hlo_import_errors PASSED in 4.4s; 1 cases, 0 failures, 0 errors, 0 skipped; CPU only",
+          "tests": [
+            "test/test_hlo_import_errors.py"
+          ],
+          "native_build": "9eaeb5c3bc8ae1363be15f0e2c0cc5dc79488a17f1b8b72a9349f696137f096a"
         }
       ]
     },
@@ -4031,6 +4439,15 @@
             "test/test_jit_options.py"
           ],
           "native_build": "9765d1c292966571c2a2b3b2c42628a1e69c89d7636b05e096876205e49decdd"
+        },
+        {
+          "base": "38ea5bbcff0bfe2da75a27b194dfc2633be40788",
+          "result": "passed",
+          "detail": "//test:test_jit_options PASSED in 4.4s; 1 cases, 0 failures, 0 errors, 0 skipped; CPU only",
+          "tests": [
+            "test/test_jit_options.py"
+          ],
+          "native_build": "9eaeb5c3bc8ae1363be15f0e2c0cc5dc79488a17f1b8b72a9349f696137f096a"
         }
       ]
     },
@@ -4088,6 +4505,15 @@
             "test/test_call_shapes.py"
           ],
           "native_build": "9765d1c292966571c2a2b3b2c42628a1e69c89d7636b05e096876205e49decdd"
+        },
+        {
+          "base": "38ea5bbcff0bfe2da75a27b194dfc2633be40788",
+          "result": "passed",
+          "detail": "//test:test_call_shapes PASSED in 7.2s; 1 cases, 0 failures, 0 errors, 0 skipped; CPU only",
+          "tests": [
+            "test/test_call_shapes.py"
+          ],
+          "native_build": "9eaeb5c3bc8ae1363be15f0e2c0cc5dc79488a17f1b8b72a9349f696137f096a"
         }
       ]
     },
@@ -4142,6 +4568,15 @@
             "test/test_hlo_dialect_detection.py"
           ],
           "native_build": "9765d1c292966571c2a2b3b2c42628a1e69c89d7636b05e096876205e49decdd"
+        },
+        {
+          "base": "38ea5bbcff0bfe2da75a27b194dfc2633be40788",
+          "result": "passed",
+          "detail": "//test:test_hlo_dialect_detection PASSED in 4.7s; 1 cases, 0 failures, 0 errors, 0 skipped; CPU only",
+          "tests": [
+            "test/test_hlo_dialect_detection.py"
+          ],
+          "native_build": "9eaeb5c3bc8ae1363be15f0e2c0cc5dc79488a17f1b8b72a9349f696137f096a"
         }
       ]
     },
@@ -4199,6 +4634,16 @@
             "test/lit_tests/transpose_if2.mlir"
           ],
           "native_build": "e6198f8f179ee5d95b7722b342478b5f5004ad0e3cd6ea84cba58e38a596d6ea"
+        },
+        {
+          "base": "38ea5bbcff0bfe2da75a27b194dfc2633be40788",
+          "result": "passed",
+          "detail": "LLVM 24 CPU optimizer built from Enzyme-JAX eb34f8439be7e9f9f008d5a171857d9ca47515dc and Enzyme b0536e126315d3889b3223cc277f69288ca970b9. The fixtures are those of the index line 3978bc2402c8, which differs from the built commit only in test/test_pipeline_options.py. The listed fixtures recorded PASS.",
+          "tests": [
+            "test/lit_tests/reorder_elementwise_shape_region.mlir",
+            "test/lit_tests/transpose_if2.mlir"
+          ],
+          "native_build": "11db449ad62b70398cc00c31ab83646cb235de4261e8993de0370b640c8c0ae7"
         }
       ]
     },
@@ -4254,6 +4699,359 @@
             "test/lit_tests/chlo_zeta_negative_q.mlir"
           ],
           "native_build": "e6198f8f179ee5d95b7722b342478b5f5004ad0e3cd6ea84cba58e38a596d6ea"
+        },
+        {
+          "base": "38ea5bbcff0bfe2da75a27b194dfc2633be40788",
+          "result": "passed",
+          "detail": "LLVM 24 CPU optimizer built from Enzyme-JAX eb34f8439be7e9f9f008d5a171857d9ca47515dc and Enzyme b0536e126315d3889b3223cc277f69288ca970b9. The fixtures are those of the index line 3978bc2402c8, which differs from the built commit only in test/test_pipeline_options.py. The listed fixtures recorded PASS.",
+          "tests": [
+            "test/lit_tests/chlo_zeta_negative_q.mlir"
+          ],
+          "native_build": "11db449ad62b70398cc00c31ab83646cb235de4261e8993de0370b640c8c0ae7"
+        }
+      ]
+    },
+    {
+      "id": "logistic-derivative-tail",
+      "role": "fix",
+      "title": "The derivative of logistic is zero for large arguments",
+      "summary": "The rule computes logistic(x) · (1 − logistic(x)). Once logistic(x) rounds to 1, the second factor is zero. The derivative is then zero from about x = 37 in Float64 and x = 17 in Float32, and it is off by 4% at x = 36. Use logistic(−x) for the second factor, which does not cancel.",
+      "repairs": [],
+      "upstream_refs": [],
+      "fix": {
+        "branch": "dogfood",
+        "commits": [
+          {
+            "sha": "d76b006d01237ac46490048fefe36c4977e1acb2",
+            "title": "Keep the right tail of the logistic derivative",
+            "original": [
+              "d76b006d01237ac46490048fefe36c4977e1acb2"
+            ]
+          }
+        ],
+        "why_together": "The change and its regression cases are in one commit."
+      },
+      "depends_on": [],
+      "requires": [],
+      "draft": {
+        "title": "The derivative of logistic is zero for large arguments",
+        "body": "The rule computes logistic(x) · (1 − logistic(x)). Once logistic(x) rounds to 1, the second factor is zero. The derivative is then zero from about x = 37 in Float64 and x = 17 in Float32, and it is off by 4% at x = 36. Use logistic(−x) for the second factor, which does not cancel.\n\n[Regression case](https://github.com/nsiccha/Enzyme-JAX/blob/d76b006d01237ac46490048fefe36c4977e1acb2/test/lit_tests/diffrules/stablehlo/logistic.mlir)",
+        "prepared_at": "2026-12-26T22:31:03+00:00"
+      },
+      "validation": [
+        {
+          "base": "38ea5bbcff0bfe2da75a27b194dfc2633be40788",
+          "result": "passed",
+          "detail": "LLVM 24 CPU optimizer built from Enzyme-JAX eb34f8439be7e9f9f008d5a171857d9ca47515dc and Enzyme b0536e126315d3889b3223cc277f69288ca970b9. The fixtures are those of the index line 3978bc2402c8, which differs from the built commit only in test/test_pipeline_options.py. The listed fixtures recorded PASS.",
+          "tests": [
+            "test/lit_tests/diffrules/stablehlo/logistic.mlir"
+          ],
+          "native_build": "11db449ad62b70398cc00c31ab83646cb235de4261e8993de0370b640c8c0ae7"
+        }
+      ]
+    },
+    {
+      "id": "float-compare-select-arms",
+      "role": "fix",
+      "title": "Folding a compare and select into a maximum changes floating-point results",
+      "summary": "A rewrite turned select(compare(x, y), x, y) into a maximum or minimum. For floats this changes the result when an operand is NaN or the operands are zeros of different sign. It also loses the derivative of the second arm at a tie. The rewrite now applies to integers only and respects their sign.",
+      "repairs": [],
+      "upstream_refs": [],
+      "fix": {
+        "branch": "dogfood",
+        "commits": [
+          {
+            "sha": "8957bec5fa702dc5d97a73d597ec5b55edb2c0ea",
+            "title": "Preserve floating compare/select arms through Enzyme differentiation",
+            "original": [
+              "8957bec5fa702dc5d97a73d597ec5b55edb2c0ea"
+            ]
+          },
+          {
+            "sha": "20a6fb795a15d86d889414bbbc4a15b9d18652e8",
+            "title": "Check the smooth join in forward mode too",
+            "original": [
+              "20a6fb795a15d86d889414bbbc4a15b9d18652e8"
+            ]
+          },
+          {
+            "sha": "795c5dc1928ea8705172d6bf74caf06436956d7d",
+            "title": "Check that removing a negated predicate swaps the floating select arms",
+            "original": [
+              "795c5dc1928ea8705172d6bf74caf06436956d7d"
+            ]
+          }
+        ],
+        "why_together": "The first commit restricts the rewrite. The other two test forward mode at a smooth join and the arms after a negated predicate is removed."
+      },
+      "depends_on": [],
+      "requires": [],
+      "draft": {
+        "title": "Folding a compare and select into a maximum changes floating-point results",
+        "body": "A rewrite turned select(compare(x, y), x, y) into a maximum or minimum. For floats this changes the result when an operand is NaN or the operands are zeros of different sign. It also loses the derivative of the second arm at a tie. The rewrite now applies to integers only and respects their sign.\n\n[Regression case](https://github.com/nsiccha/Enzyme-JAX/blob/8957bec5fa702dc5d97a73d597ec5b55edb2c0ea/test/lit_tests/compareselect.mlir)",
+        "prepared_at": "2026-12-26T22:31:03+00:00"
+      },
+      "validation": [
+        {
+          "base": "38ea5bbcff0bfe2da75a27b194dfc2633be40788",
+          "result": "passed",
+          "detail": "LLVM 24 CPU optimizer built from Enzyme-JAX eb34f8439be7e9f9f008d5a171857d9ca47515dc and Enzyme b0536e126315d3889b3223cc277f69288ca970b9. The fixtures are those of the index line 3978bc2402c8, which differs from the built commit only in test/test_pipeline_options.py. The listed fixtures recorded PASS.",
+          "tests": [
+            "test/lit_tests/compareselect.mlir",
+            "test/lit_tests/notselect.mlir"
+          ],
+          "native_build": "11db449ad62b70398cc00c31ab83646cb235de4261e8993de0370b640c8c0ae7"
+        },
+        {
+          "base": "38ea5bbcff0bfe2da75a27b194dfc2633be40788",
+          "result": "passed",
+          "detail": "//test:test_hlo_compare_select PASSED in 8.6s; 58 cases, 0 failures, 0 errors, 0 skipped; CPU only",
+          "tests": [
+            "test/test_hlo_compare_select.py"
+          ],
+          "native_build": "9eaeb5c3bc8ae1363be15f0e2c0cc5dc79488a17f1b8b72a9349f696137f096a"
+        }
+      ]
+    },
+    {
+      "id": "iota-integer-progression",
+      "role": "fix",
+      "title": "A wrapped integer constant is taken for an arithmetic progression",
+      "summary": "The compiler looks for constants of the form start + scale · i and reads bounds from the ends. It compared integers modulo their width, so [INT64_MIN, 2] counted as a progression and its maximum folded to INT64_MIN. An unrolled running maximum builds this constant, which silently changed primal values, for example under jax.jvp of hlo_call. Accept a progression only if no element wraps around, and compare integer bounds exactly.",
+      "repairs": [],
+      "upstream_refs": [],
+      "fix": {
+        "branch": "dogfood",
+        "commits": [
+          {
+            "sha": "d8929ab164b3766ba70edd3a57bcd662c2f685ad",
+            "title": "Detect integer iota-like tensors only when they do not wrap",
+            "original": [
+              "d8929ab164b3766ba70edd3a57bcd662c2f685ad"
+            ]
+          },
+          {
+            "sha": "f44e8a00c51bb7642fd99fb1dc180ed95ac35d4a",
+            "title": "Check integer values of optimized HLO imports",
+            "original": [
+              "f44e8a00c51bb7642fd99fb1dc180ed95ac35d4a"
+            ]
+          },
+          {
+            "sha": "e9e39ec344ae4cfc3972519772d641bb5f8b4849",
+            "title": "Leave booleans out of integer iota-like progressions",
+            "original": [
+              "e9e39ec344ae4cfc3972519772d641bb5f8b4849"
+            ]
+          }
+        ],
+        "why_together": "The first commit computes integer progressions exactly. The second checks the values of whole imported modules. The third leaves booleans out, where true counts as −1."
+      },
+      "depends_on": [],
+      "requires": [],
+      "draft": {
+        "title": "A wrapped integer constant is taken for an arithmetic progression",
+        "body": "The compiler looks for constants of the form start + scale · i and reads bounds from the ends. It compared integers modulo their width, so [INT64_MIN, 2] counted as a progression and its maximum folded to INT64_MIN. An unrolled running maximum builds this constant, which silently changed primal values, for example under jax.jvp of hlo_call. Accept a progression only if no element wraps around, and compare integer bounds exactly.\n\n[Regression case](https://github.com/nsiccha/Enzyme-JAX/blob/e9e39ec344ae4cfc3972519772d641bb5f8b4849/test/lit_tests/iota_like_integer_progression.mlir)",
+        "prepared_at": "2026-12-26T22:31:03+00:00"
+      },
+      "validation": [
+        {
+          "base": "38ea5bbcff0bfe2da75a27b194dfc2633be40788",
+          "result": "passed",
+          "detail": "LLVM 24 CPU optimizer built from Enzyme-JAX eb34f8439be7e9f9f008d5a171857d9ca47515dc and Enzyme b0536e126315d3889b3223cc277f69288ca970b9. The fixtures are those of the index line 3978bc2402c8, which differs from the built commit only in test/test_pipeline_options.py. The listed fixtures recorded PASS.",
+          "tests": [
+            "test/lit_tests/iota_like_integer_progression.mlir"
+          ],
+          "native_build": "11db449ad62b70398cc00c31ab83646cb235de4261e8993de0370b640c8c0ae7"
+        },
+        {
+          "base": "38ea5bbcff0bfe2da75a27b194dfc2633be40788",
+          "result": "passed",
+          "detail": "//test:test_hlo_iota_like PASSED in 8.0s; 4 cases, 0 failures, 0 errors, 0 skipped; CPU only",
+          "tests": [
+            "test/test_hlo_iota_like.py"
+          ],
+          "native_build": "9eaeb5c3bc8ae1363be15f0e2c0cc5dc79488a17f1b8b72a9349f696137f096a"
+        }
+      ]
+    },
+    {
+      "id": "reduce-constant-wrap",
+      "role": "fix",
+      "title": "A folded integer maximum ignores overflow",
+      "summary": "The compiler reads the maximum of a function of the lane index off one end of the lanes. When the arithmetic wraps around this is wrong. The maximum of 126 + [0, 1, 2, 3] in i8 folded to −127. Compute the exact range of values built from constants and iotas and keep the reduction when it does not fit. The maximum of [true, false] also folded to false. Upstream #4273 corrects the order of booleans.",
+      "repairs": [],
+      "upstream_refs": [
+        {
+          "url": "https://github.com/EnzymeAD/Enzyme-JAX/pull/4273",
+          "relation": "related"
+        }
+      ],
+      "fix": {
+        "branch": "dogfood",
+        "commits": [
+          {
+            "sha": "15a30e3d088f5bff96600049178c9e28a68d098f",
+            "title": "ReduceConstProp: decline when integers wrap around",
+            "original": [
+              "15a30e3d088f5bff96600049178c9e28a68d098f"
+            ]
+          }
+        ],
+        "why_together": "The change and its regression cases are in one commit."
+      },
+      "depends_on": [],
+      "requires": [],
+      "draft": {
+        "title": "A folded integer maximum ignores overflow",
+        "body": "The compiler reads the maximum of a function of the lane index off one end of the lanes. When the arithmetic wraps around this is wrong. The maximum of 126 + [0, 1, 2, 3] in i8 folded to −127. Compute the exact range of values built from constants and iotas and keep the reduction when it does not fit. The maximum of [true, false] also folded to false. Upstream #4273 corrects the order of booleans.\n\n[Regression case](https://github.com/nsiccha/Enzyme-JAX/blob/15a30e3d088f5bff96600049178c9e28a68d098f/test/lit_tests/reduce_const_prop.mlir)",
+        "prepared_at": "2026-12-26T22:31:03+00:00"
+      },
+      "validation": [
+        {
+          "base": "38ea5bbcff0bfe2da75a27b194dfc2633be40788",
+          "result": "passed",
+          "detail": "LLVM 24 CPU optimizer built from Enzyme-JAX eb34f8439be7e9f9f008d5a171857d9ca47515dc and Enzyme b0536e126315d3889b3223cc277f69288ca970b9. The fixtures are those of the index line 3978bc2402c8, which differs from the built commit only in test/test_pipeline_options.py. The listed fixtures recorded PASS.",
+          "tests": [
+            "test/lit_tests/reduce_const_prop.mlir"
+          ],
+          "native_build": "11db449ad62b70398cc00c31ab83646cb235de4261e8993de0370b640c8c0ae7"
+        }
+      ]
+    },
+    {
+      "id": "scaled-extremum-init",
+      "role": "fix",
+      "title": "Moving a factor out of a maximum also scales its initial value",
+      "summary": "The compiler rewrites reduce_max(a · x, init) to a · reduce_max(x, init). The maximum of 2 · x from 100 became 200 when no element was larger. Reduce x from the identity and combine the scaled result with the initial value afterwards. The rewrite now declines integers, whose products can wrap around, and factors that would turn the infinite identity into NaN.",
+      "repairs": [],
+      "upstream_refs": [],
+      "fix": {
+        "branch": "dogfood",
+        "commits": [
+          {
+            "sha": "5f1d3bb84c8951d3feb20ef434c04aa8b07e0e94",
+            "title": "Keep the init value of a scaled max/min reduction",
+            "original": [
+              "5f1d3bb84c8951d3feb20ef434c04aa8b07e0e94"
+            ]
+          }
+        ],
+        "why_together": "The change and its regression cases are in one commit."
+      },
+      "depends_on": [],
+      "requires": [],
+      "draft": {
+        "title": "Moving a factor out of a maximum also scales its initial value",
+        "body": "The compiler rewrites reduce_max(a · x, init) to a · reduce_max(x, init). The maximum of 2 · x from 100 became 200 when no element was larger. Reduce x from the identity and combine the scaled result with the initial value afterwards. The rewrite now declines integers, whose products can wrap around, and factors that would turn the infinite identity into NaN.\n\n[Regression case](https://github.com/nsiccha/Enzyme-JAX/blob/5f1d3bb84c8951d3feb20ef434c04aa8b07e0e94/test/lit_tests/reduce_max_min_mul_positive_scalar.mlir)",
+        "prepared_at": "2026-12-26T22:31:03+00:00"
+      },
+      "validation": [
+        {
+          "base": "38ea5bbcff0bfe2da75a27b194dfc2633be40788",
+          "result": "passed",
+          "detail": "LLVM 24 CPU optimizer built from Enzyme-JAX eb34f8439be7e9f9f008d5a171857d9ca47515dc and Enzyme b0536e126315d3889b3223cc277f69288ca970b9. The fixtures are those of the index line 3978bc2402c8, which differs from the built commit only in test/test_pipeline_options.py. The listed fixtures recorded PASS.",
+          "tests": [
+            "test/lit_tests/reduce_max_min_mul_positive_scalar.mlir"
+          ],
+          "native_build": "11db449ad62b70398cc00c31ab83646cb235de4261e8993de0370b640c8c0ae7"
+        }
+      ]
+    },
+    {
+      "id": "concat-reduce-shapes",
+      "role": "fix",
+      "title": "Joining reductions of different rank crashes the compiler",
+      "summary": "The compiler joins concatenated reductions into one. It compared the result shapes over the rank of the first result and read past the end when a later reduction returns a scalar that is reshaped. A sum per group with groups of 4 and 3 entries reached this. A result with no elements led to a division by zero. Upstream corrected both in #4409. This build uses the upstream check and keeps our test cases.",
+      "repairs": [],
+      "upstream_refs": [
+        {
+          "url": "https://github.com/EnzymeAD/Enzyme-JAX/pull/4409",
+          "relation": "superseded-by"
+        },
+        {
+          "url": "https://github.com/EnzymeAD/Reactant.jl/issues/4084",
+          "relation": "reports"
+        }
+      ],
+      "fix": {
+        "branch": "dogfood",
+        "commits": [
+          {
+            "sha": "a464ea00397ae5c63212f3c80d11a6b63f0479a9",
+            "title": "ConcatReduce: decline reductions whose results do not line up",
+            "original": [
+              "a464ea00397ae5c63212f3c80d11a6b63f0479a9"
+            ]
+          }
+        ],
+        "why_together": "The change and its regression cases are in one commit."
+      },
+      "depends_on": [],
+      "requires": [],
+      "draft": null,
+      "validation": [
+        {
+          "base": "38ea5bbcff0bfe2da75a27b194dfc2633be40788",
+          "result": "passed",
+          "detail": "LLVM 24 CPU optimizer built from Enzyme-JAX eb34f8439be7e9f9f008d5a171857d9ca47515dc and Enzyme b0536e126315d3889b3223cc277f69288ca970b9. The fixtures are those of the index line 3978bc2402c8, which differs from the built commit only in test/test_pipeline_options.py. The listed fixtures recorded PASS.",
+          "tests": [
+            "test/lit_tests/concat_reduce.mlir"
+          ],
+          "native_build": "11db449ad62b70398cc00c31ab83646cb235de4261e8993de0370b640c8c0ae7"
+        }
+      ]
+    },
+    {
+      "id": "compare-integer-wrap",
+      "role": "fix",
+      "title": "Rewrites of integer comparisons ignore overflow",
+      "summary": "Several rewrites move an operation across an integer comparison or infer a sign as if integers were unbounded. compare(1 − x, 2) in ui8 and compare(x · 100, 0) in i8 changed their results, and a comparison of iota + 127 with −28 in i8 folded to false. They now need a proof that nothing wraps around. Two conversion rewrites had the same problem. One turned an iota that wraps into a wider one that does not, and one dropped the middle type of i8 → ui8 → ui32.",
+      "repairs": [],
+      "upstream_refs": [],
+      "fix": {
+        "branch": "dogfood",
+        "commits": [
+          {
+            "sha": "3ac1ff7063fe07364f855e85fb0c22696a719cbf",
+            "title": "Compare rules: rewrite integer orders only when nothing wraps around",
+            "original": [
+              "3ac1ff7063fe07364f855e85fb0c22696a719cbf"
+            ]
+          },
+          {
+            "sha": "5a7a44fc91d721d70bc063eb6e0dcde3c4cf989c",
+            "title": "Integer signs and converts: account for wrap-around",
+            "original": [
+              "5a7a44fc91d721d70bc063eb6e0dcde3c4cf989c"
+            ]
+          }
+        ],
+        "why_together": "The first commit covers the comparison rules. The second covers the sign analysis and the conversions, which use the same range proof."
+      },
+      "depends_on": [],
+      "requires": [],
+      "draft": {
+        "title": "Rewrites of integer comparisons ignore overflow",
+        "body": "Several rewrites move an operation across an integer comparison or infer a sign as if integers were unbounded. compare(1 − x, 2) in ui8 and compare(x · 100, 0) in i8 changed their results, and a comparison of iota + 127 with −28 in i8 folded to false. They now need a proof that nothing wraps around. Two conversion rewrites had the same problem. One turned an iota that wraps into a wider one that does not, and one dropped the middle type of i8 → ui8 → ui32.\n\n[Regression case](https://github.com/nsiccha/Enzyme-JAX/blob/5a7a44fc91d721d70bc063eb6e0dcde3c4cf989c/test/lit_tests/compare_integer_wrap.mlir)",
+        "prepared_at": "2026-12-26T22:31:03+00:00"
+      },
+      "validation": [
+        {
+          "base": "38ea5bbcff0bfe2da75a27b194dfc2633be40788",
+          "result": "passed",
+          "detail": "LLVM 24 CPU optimizer built from Enzyme-JAX eb34f8439be7e9f9f008d5a171857d9ca47515dc and Enzyme b0536e126315d3889b3223cc277f69288ca970b9. The fixtures are those of the index line 3978bc2402c8, which differs from the built commit only in test/test_pipeline_options.py. The listed fixtures recorded PASS.",
+          "tests": [
+            "test/lit_tests/compare_integer_wrap.mlir",
+            "test/lit_tests/compare_nonnegative_simplify.mlir",
+            "test/lit_tests/compare_range_fold.mlir",
+            "test/lit_tests/diffrules/stablehlo/while_checkpointing_binomial.mlir",
+            "test/lit_tests/diffrules/stablehlo/while_checkpointing_binomial_dynamic.mlir",
+            "test/lit_tests/diffrules/stablehlo/while_checkpointing_binomial_iv.mlir",
+            "test/lit_tests/raising/affine_for_mem.mlir",
+            "test/lit_tests/raising/affine_to_stablehlo_masked_scatter.mlir"
+          ],
+          "native_build": "11db449ad62b70398cc00c31ab83646cb235de4261e8993de0370b640c8c0ae7"
         }
       ]
     }
