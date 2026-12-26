@@ -4887,8 +4887,6 @@ public:
       inductionVariable = body->getArgument(0);
     }
 
-    auto zero = makeI64Constant(whileOp->getLoc(), rewriter, 0);
-
     // Stand-in for the reverse loop's counter while the min cut runs. The
     // counter itself can only be built in step 4 (the loop is rebuilt there),
     // but the min cut needs to know *now* that the forward induction variable
@@ -4940,6 +4938,7 @@ public:
     caches.append(exactCaches.begin(), exactCaches.end());
 
     Value itersV = nullptr;
+    Value pushZero = nullptr;
 
     for (auto &cinfo : caches) {
       Value cache = cinfo.initOp.getResult();
@@ -4971,6 +4970,10 @@ public:
         return rewriter.notifyMatchFailure(
             op, "WhileOp does not have induction variable for cache removal");
       }
+
+      if (!pushZero)
+        pushZero =
+            makeZero(rewriter, whileOp->getLoc(), inductionVariable.getType());
 
       ShapedType newType;
 
@@ -5048,7 +5051,7 @@ public:
         if (auto TT = dyn_cast<TensorType>(cinfo.cachedType())) {
           auto shape = TT.getShape();
 
-          SmallVector<Value> startIndices(shape.size() + 1, zero);
+          SmallVector<Value> startIndices(shape.size() + 1, pushZero);
           startIndices[0] = inductionVariable;
 
           SmallVector<int64_t> updateShape;
@@ -5198,6 +5201,7 @@ public:
     }
 
     // 5. Finally, replace pops with slices.
+    Value popZero = nullptr;
     for (auto &info : caches) {
       if (info.pushedValue().getParentRegion() != &newWhile.getBody())
         continue;
@@ -5238,15 +5242,18 @@ public:
                                                  newType, newInit.getResult());
 
         Block *popBody = &otherWhileOp.getBody().front();
-        rewriter.setInsertionPoint(info.popOp);
-
         Value newInductionVariable =
             popBody->getArgument(popBody->getNumArguments() - 1);
+        if (!popZero)
+          popZero = makeZero(rewriter, otherWhileOp->getLoc(),
+                             newInductionVariable.getType());
+
+        rewriter.setInsertionPoint(info.popOp);
 
         Value popValue;
         if (auto TT = dyn_cast<TensorType>(info.cachedType())) {
           auto shape = TT.getShape();
-          SmallVector<Value> startIndices(shape.size() + 1, zero);
+          SmallVector<Value> startIndices(shape.size() + 1, popZero);
           startIndices[0] = newInductionVariable;
           SmallVector<int64_t> sliceSizes;
           sliceSizes.reserve(shape.size() + 1);

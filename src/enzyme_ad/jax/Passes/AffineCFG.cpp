@@ -6725,6 +6725,20 @@ static bool guaranteedAtLeastOneIteration(Operation *op) {
   return true;
 }
 
+// Whether an operation that runs after `dest` and before `load` may write to
+// the buffer `load` reads. `dest` dominates `load`. A loop that holds `load`
+// and not `dest` counts with its whole body: moving `load` to `dest` takes it
+// ahead of every iteration.
+static bool mayWriteBetween(Operation *dest, memref::LoadOp load) {
+  Operation *cur = load;
+  while (cur && cur->getBlock() != dest->getBlock())
+    cur = cur->getParentOp();
+  for (; cur != dest; cur = cur->getPrevNode())
+    if (!cur || mlir::enzyme::mayWriteTo(cur, load.getMemRef()))
+      return true;
+  return false;
+}
+
 class LiftMemrefRead : public OpRewritePattern<memref::LoadOp> {
 public:
   using OpRewritePattern<memref::LoadOp>::OpRewritePattern;
@@ -6761,10 +6775,17 @@ public:
 
     SetVector<int> resultsNeeded;
     Operation *original_conditional = conditional;
-    if (!llvm::all_of(toLift, isPure)) {
+    // The load joins the conditional itself only if the operations it takes
+    // along are all pure and nothing between the conditional and the load may
+    // write to its buffer. Otherwise it joins a copy of the conditional placed
+    // further down.
+    if (!llvm::all_of(toLift, isPure) || mayWriteBetween(conditional, loadOp)) {
       auto trueYld = conditional->getRegion(0).front().getTerminator();
       auto falseYld = conditional->getRegion(1).front().getTerminator();
       Operation *postOp = nullptr;
+      // Whether a branch computes one of the results the path uses, so that a
+      // copy has to hold the branches' operations and not just their yields.
+      bool yieldsInside = false;
       for (auto op : toLift) {
         if (op == conditional)
           continue;
@@ -6777,11 +6798,9 @@ public:
                 postOp = op;
               auto rnum = ores.getResultNumber();
               resultsNeeded.insert(rnum);
-              if (!definedOutside(trueYld->getOperand(rnum), conditional) ||
-                  !definedOutside(falseYld->getOperand(rnum), conditional)) {
-                return rewriter.notifyMatchFailure(
-                    loadOp, "non-pure operation on the path");
-              }
+              yieldsInside |=
+                  !definedOutside(trueYld->getOperand(rnum), conditional) ||
+                  !definedOutside(falseYld->getOperand(rnum), conditional);
             }
           }
         }
@@ -6794,11 +6813,9 @@ public:
           postOp = loadOp;
           auto rnum = ores.getResultNumber();
           resultsNeeded.insert(rnum);
-          if (!definedOutside(trueYld->getOperand(rnum), conditional) ||
-              !definedOutside(falseYld->getOperand(rnum), conditional))
-            return rewriter.notifyMatchFailure(
-                loadOp, "conditional yields a value defined inside its "
-                        "branches, which the copy at the load cannot yield");
+          yieldsInside |=
+              !definedOutside(trueYld->getOperand(rnum), conditional) ||
+              !definedOutside(falseYld->getOperand(rnum), conditional);
         }
       }
       if (!postOp)
@@ -6829,38 +6846,61 @@ public:
         }
       }
 
-      SmallVector<std::unique_ptr<Region>> regions;
-      regions.emplace_back(new Region);
-      regions.emplace_back(new Region);
-      Block *tBlk = rewriter.createBlock(regions[0].get(), regions[0]->begin());
-      Block *fBlk = rewriter.createBlock(regions[1].get(), regions[1]->begin());
-      SmallVector<Value> trueResults, falseResults;
-      SmallVector<Type> types;
-      for (auto idx : resultsNeeded) {
-        trueResults.push_back(trueYld->getOperand(idx));
-        falseResults.push_back(falseYld->getOperand(idx));
-        types.push_back(trueYld->getOperand(idx).getType());
-      }
+      // The branches' operations run a second time in such a copy.
+      if (yieldsInside)
+        for (Region &region : conditional->getRegions())
+          for (Operation &op : region.front())
+            if (!isPure(&op))
+              return rewriter.notifyMatchFailure(
+                  loadOp, "conditional yields a value defined inside its "
+                          "branches, which a copy cannot run again");
 
-      if (isa<scf::IfOp>(conditional)) {
-        rewriter.setInsertionPointToEnd(tBlk);
-        scf::YieldOp::create(rewriter, conditional->getLoc(), trueResults);
-        rewriter.setInsertionPointToEnd(fBlk);
-        scf::YieldOp::create(rewriter, conditional->getLoc(), falseResults);
+      // The copy goes where the conditional's results are first used, unless
+      // the load would move past a write to its buffer on the way there: then
+      // the load stays where it is and the copy goes right before it.
+      Operation *copyAt =
+          mayWriteBetween(postOp, loadOp) ? loadOp.getOperation() : postOp;
+      if (yieldsInside) {
+        resultsNeeded.clear();
+        for (unsigned i = 0; i < conditional->getNumResults(); i++)
+          resultsNeeded.insert(i);
+        rewriter.setInsertionPoint(copyAt);
+        conditional = rewriter.clone(*conditional);
       } else {
-        rewriter.setInsertionPointToEnd(tBlk);
-        affine::AffineYieldOp::create(rewriter, conditional->getLoc(),
-                                      trueResults);
-        rewriter.setInsertionPointToEnd(fBlk);
-        affine::AffineYieldOp::create(rewriter, conditional->getLoc(),
-                                      falseResults);
+        SmallVector<std::unique_ptr<Region>> regions;
+        regions.emplace_back(new Region);
+        regions.emplace_back(new Region);
+        Block *tBlk =
+            rewriter.createBlock(regions[0].get(), regions[0]->begin());
+        Block *fBlk =
+            rewriter.createBlock(regions[1].get(), regions[1]->begin());
+        SmallVector<Value> trueResults, falseResults;
+        SmallVector<Type> types;
+        for (auto idx : resultsNeeded) {
+          trueResults.push_back(trueYld->getOperand(idx));
+          falseResults.push_back(falseYld->getOperand(idx));
+          types.push_back(trueYld->getOperand(idx).getType());
+        }
+
+        if (isa<scf::IfOp>(conditional)) {
+          rewriter.setInsertionPointToEnd(tBlk);
+          scf::YieldOp::create(rewriter, conditional->getLoc(), trueResults);
+          rewriter.setInsertionPointToEnd(fBlk);
+          scf::YieldOp::create(rewriter, conditional->getLoc(), falseResults);
+        } else {
+          rewriter.setInsertionPointToEnd(tBlk);
+          affine::AffineYieldOp::create(rewriter, conditional->getLoc(),
+                                        trueResults);
+          rewriter.setInsertionPointToEnd(fBlk);
+          affine::AffineYieldOp::create(rewriter, conditional->getLoc(),
+                                        falseResults);
+        }
+        rewriter.setInsertionPoint(copyAt);
+        conditional = rewriter.create(
+            conditional->getLoc(), conditional->getName().getIdentifier(),
+            conditional->getOperands(), types, conditional->getAttrs(),
+            BlockRange(), regions);
       }
-      rewriter.setInsertionPoint(postOp);
-      auto conditional2 = rewriter.create(
-          conditional->getLoc(), conditional->getName().getIdentifier(),
-          conditional->getOperands(), types, conditional->getAttrs(),
-          BlockRange(), regions);
-      conditional = conditional2;
     } else {
       if (!outer->isAncestor(conditional))
         return rewriter.notifyMatchFailure(
@@ -10902,27 +10942,97 @@ static bool srcAppearsBeforeDstInAncestralBlock(const MemRefAccess &srcAccess,
 
 // ------------------------- Vendored end -------------------------
 
-enum class DepType { RAW, WAR, RAR, WAW };
-
-static DepType getDepType(MemRefAccess src, MemRefAccess dst) {
-  bool srcW = isa<AffineWriteOpInterface>(src.opInst);
-  bool dstW = isa<AffineWriteOpInterface>(dst.opInst);
-  if (srcW && dstW)
-    return DepType::WAW;
-  if (srcW && !dstW)
-    return DepType::RAW;
-  if (!srcW && dstW)
-    return DepType::WAR;
-  return DepType::RAR;
+// Whether `opA` and `opB`, under `forOp`, are both in one loop inside it.
+static bool inOneLoopInside(Operation *opA, Operation *opB, AffineForOp forOp) {
+  for (Operation *op = getCommonBlockInAffineScope(opA, opB)->getParentOp();
+       op != forOp; op = op->getParentOp())
+    if (isa<AffineForOp>(op))
+      return true;
+  return false;
 }
 
-static bool isLoopMemoryLockStepExecutable(AffineForOp forOp) {
+// Whether `srcOp` and `dstOp`, of which one writes, may touch the same
+// element: `srcOp` in an earlier iteration of the loop at `depth` than `dstOp`
+// and both in one iteration of the loops around it or, with `depth` one past
+// the loops the two share, both in one iteration of all of those. Accesses to
+// two memrefs that sameBuffer does not take for one buffer never do.
+static DependenceResult accessDependence(InvariantTerms &terms,
+                                         Operation *srcOp, Operation *dstOp,
+                                         unsigned depth) {
+  if (!sameBuffer(MemRefAccess(srcOp).memref, MemRefAccess(dstOp).memref) ||
+      (!isa<AffineWriteOpInterface>(srcOp) &&
+       !isa<AffineWriteOpInterface>(dstOp)))
+    return DependenceResult::NoDependence;
+  presburger::IntegerRelation srcRel(
+      presburger::PresburgerSpace::getRelationSpace()),
+      dstRel(presburger::PresburgerSpace::getRelationSpace());
+  if (failed(terms.accessRelation(srcOp, srcRel)) ||
+      failed(terms.accessRelation(dstOp, dstRel)))
+    return DependenceResult::Failure;
+  return checkAccessDependence(std::move(srcRel), std::move(dstRel), depth);
+}
+
+// Finds an order of the operations of `body` that has the first of each pair
+// in `ahead` ahead of the second and each operation behind those whose results
+// it uses, taking at every step the earliest operation that can come next, so
+// that they keep their places where nothing asks otherwise. Returns false if
+// there is no such order.
+static bool lockStepOrder(Block *body,
+                          ArrayRef<std::pair<Operation *, Operation *>> ahead,
+                          SmallVectorImpl<Operation *> &order) {
+  SmallVector<Operation *> ops;
+  DenseMap<Operation *, unsigned> position;
+  for (Operation &op : body->without_terminator()) {
+    position[&op] = ops.size();
+    ops.push_back(&op);
+  }
+  // The operations that have to follow each one, and how many each one still
+  // has to follow.
+  SmallVector<SmallVector<unsigned, 2>> followers(ops.size());
+  SmallVector<unsigned> pending(ops.size(), 0);
+  for (auto [first, second] : ahead) {
+    followers[position.lookup(first)].push_back(position.lookup(second));
+    pending[position.lookup(second)]++;
+  }
+  for (unsigned i = 0; i < ops.size(); i++)
+    for (Operation *user : ops[i]->getUsers()) {
+      auto it = position.find(body->findAncestorOpInBlock(*user));
+      if (it == position.end())
+        continue;
+      followers[i].push_back(it->second);
+      pending[it->second]++;
+    }
+  while (order.size() < ops.size()) {
+    unsigned next = 0;
+    while (next < ops.size() && (!ops[next] || pending[next]))
+      next++;
+    if (next == ops.size())
+      return false;
+    order.push_back(ops[next]);
+    ops[next] = nullptr;
+    for (unsigned follower : followers[next])
+      pending[follower]--;
+  }
+  return true;
+}
+
+// Whether `forOp` can be run in lock step as far as memory goes: each
+// operation of its body for all the iterations at once, one operation after
+// the other, with every dependence between iterations kept. When it can,
+// `order` holds the operations in the order that takes, or nothing if that is
+// the order they are in.
+static bool
+isLoopMemoryLockStepExecutable(AffineForOp forOp,
+                               SmallVectorImpl<Operation *> &order) {
   // Any memref-typed iteration arguments are treated as serializing.
   if (llvm::any_of(forOp.getResultTypes(), llvm::IsaPred<BaseMemRefType>))
     return false;
 
   // Collect all load and store ops in loop nest rooted at 'forOp'.
   SmallVector<Operation *> loadAndStoreOps;
+  // Whether those are all the body does to memory. A body that allocates may
+  // also access what it allocated, which is not among them.
+  bool onlyThoseEffects = true;
   auto walkResult = forOp.walk([&](Operation *op) -> WalkResult {
     if (auto readOp = dyn_cast<AffineReadOpInterface>(op)) {
       // Memrefs that are allocated inside `forOp` need not be considered.
@@ -10933,9 +11043,10 @@ static bool isLoopMemoryLockStepExecutable(AffineForOp forOp) {
       if (!isLocallyDefined(writeOp.getMemRef(), forOp))
         loadAndStoreOps.push_back(op);
     } else if (!isa<AffineForOp, AffineYieldOp, AffineIfOp, scf::IfOp,
-                    scf::YieldOp>(op) &&
-               !isReadNone(op)) {
-      return WalkResult::interrupt();
+                    scf::YieldOp>(op)) {
+      if (!isReadNone(op))
+        return WalkResult::interrupt();
+      onlyThoseEffects &= isMemoryEffectFree(op);
     }
 
     return WalkResult::advance();
@@ -10954,85 +11065,79 @@ static bool isLoopMemoryLockStepExecutable(AffineForOp forOp) {
   // way to it establish). Accesses to different memrefs, or that only read,
   // have none.
   InvariantTerms terms(forOp);
+  Block *body = forOp.getBody();
+  // The pairs of operations of the body of which the first has to run ahead
+  // of the second, and whether they all are in that order.
+  SmallVector<std::pair<Operation *, Operation *>> ahead;
+  bool inOrder = true;
   for (auto *srcOp : loadAndStoreOps) {
-    MemRefAccess srcAccess(srcOp);
     for (auto *dstOp : loadAndStoreOps) {
       LLVM_DEBUG(llvm::dbgs() << "Checking dep\n"
                               << "src: " << *srcOp << "\n"
                               << "dst: " << *dstOp << "\n");
-      MemRefAccess dstAccess(dstOp);
-      DependenceResult result(DependenceResult::NoDependence);
-      if (sameBuffer(srcAccess.memref, dstAccess.memref) &&
-          (isa<AffineWriteOpInterface>(srcOp) ||
-           isa<AffineWriteOpInterface>(dstOp))) {
-        presburger::IntegerRelation srcRel(
-            presburger::PresburgerSpace::getRelationSpace()),
-            dstRel(presburger::PresburgerSpace::getRelationSpace());
-        if (failed(terms.accessRelation(srcOp, srcRel)) ||
-            failed(terms.accessRelation(dstOp, dstRel)))
-          return false;
-        result =
-            checkAccessDependence(std::move(srcRel), std::move(dstRel), depth);
-      }
+      DependenceResult result = accessDependence(terms, srcOp, dstOp, depth);
 
       if (result.value == DependenceResult::Failure) {
         LLVM_DEBUG(llvm::dbgs() << "Failed\n");
         return false;
       }
 
-      // I haven't thought through the logic in this case, conservatively fail
-      // for now.
-      bool eitherNestedInNestedFor =
-          dstOp->getParentOfType<affine::AffineForOp>() != forOp ||
-          srcOp->getParentOfType<affine::AffineForOp>() != forOp;
-      if (eitherNestedInNestedFor)
+      if (result.value == DependenceResult::NoDependence)
+        continue;
+
+      // Lock step keeps a dependence src -> dst if it runs the operation src
+      // is in ahead of the one dst is in. Within one operation of the body
+      // (an instruction and itself, two instructions under a conditional)
+      // they run as they are written, and that has to have src first. Two
+      // instructions in a loop of their own are another matter: raised in
+      // lock step in turn, that loop runs its operations in an order of its
+      // own, and raised as a loop, one iteration after the other, so that
+      // which of the two runs first is not known here.
+      Operation *first = body->findAncestorOpInBlock(*srcOp);
+      Operation *second = body->findAncestorOpInBlock(*dstOp);
+      if (first != second) {
+        ahead.push_back({first, second});
+        inOrder &= first->isBeforeInBlock(second);
+      } else if (inOneLoopInside(srcOp, dstOp, forOp) ||
+                 !srcAppearsBeforeDstInAncestralBlock(MemRefAccess(srcOp),
+                                                      MemRefAccess(dstOp))) {
+        LLVM_DEBUG(llvm::dbgs() << "Would break dependence\n");
         return false;
-
-      if (srcOp == dstOp) {
-        // Since we will be executing different iterations of the same
-        // instruction at the same time in lock step fashion, any dependence
-        // here is illegal.
-        if (result.value == DependenceResult::HasDependence) {
-          LLVM_DEBUG(llvm::dbgs()
-                     << "Would break dependence on same instruction\n");
-          return false;
-        }
-      }
-
-      // We will execute dst -> src in lock step
-      if (!srcAppearsBeforeDstInAncestralBlock(srcAccess, dstAccess)) {
-        // If there is any dependence src -> dst it means we will break it
-        // under lock step execution.
-        if (result.value == DependenceResult::HasDependence) {
-          auto ty = getDepType(srcAccess, dstAccess);
-          // Breaking a WAR dependency is fine because our lock step reads
-          // will result in the correct value being read.
-          if (ty == DepType::WAR) {
-            LLVM_DEBUG(llvm::dbgs() << "WAR allowed\n");
-          } else if (ty == DepType::RAR) {
-            LLVM_DEBUG(llvm::dbgs() << "RAR allowed\n");
-          } else if (ty == DepType::WAW) {
-            LLVM_DEBUG(llvm::dbgs() << "WAW not allowed\n");
-            return false;
-          } else if (ty == DepType::RAW) {
-            LLVM_DEBUG(llvm::dbgs() << "RAW not allowed\n");
-            return false;
-          }
-        }
       }
     }
   }
-  return true;
+  if (inOrder)
+    return true;
+  if (!onlyThoseEffects)
+    return false;
+
+  // Another order may keep them all: within an iteration, only operations
+  // that may touch one element have to stay in the order they are in.
+  for (auto *srcOp : loadAndStoreOps) {
+    Operation *first = body->findAncestorOpInBlock(*srcOp);
+    for (auto *dstOp : loadAndStoreOps) {
+      Operation *second = body->findAncestorOpInBlock(*dstOp);
+      if (first == second || !first->isBeforeInBlock(second))
+        continue;
+      DependenceResult result =
+          accessDependence(terms, srcOp, dstOp, depth + 1);
+      if (result.value != DependenceResult::NoDependence)
+        ahead.push_back({first, second});
+    }
+  }
+  return lockStepOrder(body, ahead, order);
 }
 
+// `order`: see isLoopMemoryLockStepExecutable.
 bool isLoopLockStepExecutable(
-    AffineForOp forOp, SmallVectorImpl<LoopReduction> *parallelReductions) {
+    AffineForOp forOp, SmallVectorImpl<LoopReduction> *parallelReductions,
+    SmallVectorImpl<Operation *> &order) {
   unsigned numIterArgs = forOp.getNumIterOperands();
 
   if (numIterArgs > 0 && !parallelReductions)
     return false;
 
-  return ::isLoopMemoryLockStepExecutable(forOp);
+  return ::isLoopMemoryLockStepExecutable(forOp, order);
 }
 
 struct AffineParallelizePattern : public OpRewritePattern<affine::AffineForOp> {
