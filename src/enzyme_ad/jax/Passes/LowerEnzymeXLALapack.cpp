@@ -6,6 +6,7 @@
 #include "mlir/Transforms/GreedyPatternRewriteDriver.h"
 #include "src/enzyme_ad/jax/Dialect/Dialect.h"
 #include "src/enzyme_ad/jax/Dialect/Ops.h"
+#include "src/enzyme_ad/jax/Passes/JITCallOpBuilder.h"
 #include "src/enzyme_ad/jax/Passes/LinalgUtils.h"
 #include "src/enzyme_ad/jax/Passes/Passes.h"
 #include "src/enzyme_ad/jax/Utils.h"
@@ -14,6 +15,7 @@
 #include "llvm/ADT/DynamicAPInt.h"
 #include "llvm/ADT/SetVector.h"
 #include "llvm/ADT/SmallVector.h"
+#include "llvm/ADT/SmallVectorExtras.h"
 #include "llvm/Support/ErrorHandling.h"
 #include "llvm/Support/LogicalResult.h"
 #include "llvm/Support/MathExtras.h"
@@ -32,6 +34,82 @@ namespace enzyme {
 
 using namespace mlir;
 using namespace mlir::enzyme;
+
+// Emits the `jit_call` created by `createCall` from `operands`, and returns its
+// results. If `batchShape` is not empty, the operands have these leading batch
+// dimensions: `createCall` is then given operands without them, and the call it
+// creates is batched.
+static SmallVector<Value> createBatchedJITCall(
+    PatternRewriter &rewriter, Operation *op, ArrayRef<int64_t> batchShape,
+    ValueRange operands,
+    function_ref<enzymexla::JITCallOp(ValueRange)> createCall) {
+  if (batchShape.empty())
+    return llvm::to_vector_of<Value>(createCall(operands)->getResults());
+
+  auto argTypes = llvm::map_to_vector(operands.getTypes(), [&](Type ty) {
+    auto tensorType = cast<RankedTensorType>(ty);
+    return Type(RankedTensorType::get(
+        tensorType.getShape().drop_front(batchShape.size()),
+        tensorType.getElementType()));
+  });
+
+  // Batching a `jit_call` looks up its callee, so the call to batch has to be
+  // nested in the module. The function holding it is erased afterwards.
+  func::FuncOp func;
+  enzymexla::JITCallOp call;
+  {
+    OpBuilder::InsertionGuard guard(rewriter);
+    rewriter.setInsertionPointToStart(
+        op->getParentOfType<ModuleOp>().getBody());
+    func = func::FuncOp::create(rewriter, op->getLoc(), "unbatched_jit_call",
+                                rewriter.getFunctionType(argTypes, {}));
+    rewriter.setInsertionPointToStart(func.addEntryBlock());
+    call = createCall(func.getArguments());
+  }
+
+  IRMapping mapper;
+  mapper.map(func.getArguments(), operands);
+  std::map<enzyme::batchutils::BatchCacheKey, FunctionOpInterface>
+      batchedFunctionCache;
+  enzyme::batchutils::batchCloneBlock(rewriter, &func.getBody().front(), mapper,
+                                      batchShape, batchedFunctionCache,
+                                      /*withoutTerminator=*/true);
+
+  auto results = llvm::map_to_vector(
+      call->getResults(), [&](Value result) { return mapper.lookup(result); });
+  rewriter.eraseOp(func);
+  return results;
+}
+
+// Allocates a stack slot holding the integer `value` and returns its address.
+static Value allocateStackSlot(JITCallOpBodyBuilder &body, Type type,
+                               int64_t value) {
+  Value address = LLVM::AllocaOp::create(
+      body, LLVM::LLVMPointerType::get(body.getContext()), type,
+      body.constant(body.getI64Type(), 1));
+  LLVM::StoreOp::create(body, body.constant(type, value), address);
+  return address;
+}
+
+// Allocates a heap buffer of `numElements` elements of type `elementType`. The
+// caller must release it with `free`.
+// TODO query optimal size offline and allocate via `@CreateBuffer`
+static Value allocateWorkspace(JITCallOpBodyBuilder &body, Type elementType,
+                               Value numElements) {
+  int64_t elementBits = 0;
+  if (auto complexType = dyn_cast<ComplexType>(elementType))
+    elementBits = 2 * complexType.getElementType().getIntOrFloatBitWidth();
+  else
+    elementBits = elementType.getIntOrFloatBitWidth();
+
+  Type sizeType = body.getI64Type();
+  if (numElements.getType() != sizeType)
+    numElements = LLVM::SExtOp::create(body, sizeType, numElements);
+  Value numBytes = LLVM::MulOp::create(
+      body, numElements, body.constant(sizeType, elementBits / 8));
+  return body.call("malloc", {numBytes},
+                   LLVM::LLVMPointerType::get(body.getContext()));
+}
 
 struct GeqrfOpLowering : public OpRewritePattern<enzymexla::GeqrfOp> {
   std::string backend;
@@ -55,30 +133,20 @@ struct GeqrfOpLowering : public OpRewritePattern<enzymexla::GeqrfOp> {
                                                  "\"");
   }
 
-  // TODO get matrix sizes dynamically so that we don't need to create a
-  // function wrapper for each op instance
   LogicalResult matchAndRewriteCPU(enzymexla::GeqrfOp op,
                                    PatternRewriter &rewriter) const {
-    auto ctx = op->getContext();
-    LLVMTypeConverter typeConverter(ctx);
-
-    auto input = op.getOperand();
+    auto input = op.getInput();
     auto inputType = cast<RankedTensorType>(input.getType());
-    auto inputShape = inputType.getShape();
-    auto inputRank = static_cast<int64_t>(inputShape.size());
     auto inputElementType = inputType.getElementType();
+    if (!inputType.hasStaticShape())
+      return rewriter.notifyMatchFailure(op, "dynamic shapes not supported");
 
-    const int64_t numBatchDims = inputRank - 2;
-
-    if (numBatchDims > 0) {
+    auto batchShape = inputType.getShape().drop_back(2);
+    int64_t mSize = inputType.getShape().take_back(2)[0];
+    int64_t nSize = inputType.getShape().back();
+    if (cast<RankedTensorType>(op.getInfo().getType()).getShape() != batchShape)
       return rewriter.notifyMatchFailure(
-          op, "QR factorization with batch dimensions is not yet supported");
-    }
-
-    auto type_lapack_int = rewriter.getIntegerType(blasIntWidth);
-    auto type_llvm_lapack_int = typeConverter.convertType(type_lapack_int);
-    auto type_llvm_ptr = LLVM::LLVMPointerType::get(ctx);
-    auto type_llvm_void = LLVM::LLVMVoidType::get(ctx);
+          op, "`info` must have one element per matrix");
 
     std::string fn = "geqrf_";
     if (auto prefix = lapackPrecisionPrefix(inputElementType)) {
@@ -88,132 +156,73 @@ struct GeqrfOpLowering : public OpRewritePattern<enzymexla::GeqrfOp> {
       return rewriter.notifyMatchFailure(op, "unsupported element type");
     }
 
-    std::string bind_fn = "enzymexla_lapacke_" + fn;
-    std::string wrapper_fn = "enzymexla_wrapper_lapacke_" + fn;
+    auto blasIntType = rewriter.getIntegerType(blasIntWidth);
+    Type llvmElementType =
+        LLVMTypeConverter(rewriter.getContext()).convertType(inputElementType);
+    Type realType = inputElementType;
+    if (auto complexType = dyn_cast<ComplexType>(inputElementType))
+      realType = complexType.getElementType();
+    SmallVector<int64_t> tauShape(batchShape);
+    tauShape.push_back(std::min(mSize, nSize));
 
-    // declare LAPACKE function declarations if not present
-    auto moduleOp = op->getParentOfType<ModuleOp>();
+    JITCallOpBuilder jit(rewriter, op.getLoc(),
+                         "enzymexla_wrapper_lapack_" + fn,
+                         /*sideEffectFree=*/true, batchShape);
+    JITOperand m = jit.in(
+        stablehlo::ConstantOp::create(
+            rewriter, op.getLoc(), rewriter.getIntegerAttr(blasIntType, mSize)),
+        /*batch=*/false);
+    JITOperand n = jit.in(
+        stablehlo::ConstantOp::create(
+            rewriter, op.getLoc(), rewriter.getIntegerAttr(blasIntType, nSize)),
+        /*batch=*/false);
+    JITOperand a = jit.inout(input, ColMajor);
+    JITOperand lda = jit.in(
+        stablehlo::ConstantOp::create(
+            rewriter, op.getLoc(), rewriter.getIntegerAttr(blasIntType, mSize)),
+        /*batch=*/false);
+    JITOperand tau =
+        jit.out(RankedTensorType::get(tauShape, inputElementType), 0);
+    JITOperand info =
+        jit.out(RankedTensorType::get(batchShape, blasIntType), -1);
 
-    if (!moduleOp.lookupSymbol<LLVM::LLVMFuncOp>(bind_fn)) {
-      OpBuilder::InsertionGuard guard(rewriter);
-      rewriter.setInsertionPointToStart(moduleOp.getBody());
-      auto func_type =
-          LLVM::LLVMFunctionType::get(type_llvm_lapack_int,
-                                      {
-                                          type_llvm_lapack_int, // matrix_layout
-                                          type_llvm_lapack_int, // m
-                                          type_llvm_lapack_int, // n
-                                          type_llvm_ptr,        // A
-                                          type_llvm_lapack_int, // lda
-                                          type_llvm_ptr         // tau
-                                      },
-                                      false);
-      LLVM::LLVMFuncOp::create(rewriter, op.getLoc(), bind_fn, func_type,
-                               LLVM::Linkage::External);
-    }
+    jit.body([&](JITCallOpBodyBuilder &body) {
+      // `lwork = -1` makes the routine only write the optimal size to `work[0]`
+      Value lwork = allocateStackSlot(body, blasIntType, -1);
+      Value optimalSize = LLVM::AllocaOp::create(
+          body, LLVM::LLVMPointerType::get(body.getContext()), llvmElementType,
+          body.constant(body.getI64Type(), 1));
+      body.call("enzymexla_lapack_" + fn,
+                {m, n, a, lda, tau, optimalSize, lwork, info});
 
-    // WARN probably will need another function name encoding if we call to
-    // `geqrf`, `orgqr` or `ungqr` in other op insert wrapper function for
-    // `geqrf`
-    static int64_t fn_counter = 0;
-    fn_counter++;
+      // the size is the real part if the element type is complex
+      Value size = LLVM::FPToSIOp::create(
+          body, blasIntType, LLVM::LoadOp::create(body, realType, optimalSize));
+      LLVM::StoreOp::create(body, size, lwork);
+      Value work = allocateWorkspace(body, inputElementType, size);
 
-    wrapper_fn += std::to_string(fn_counter);
-    {
-      OpBuilder::InsertionGuard guard(rewriter);
-      rewriter.setInsertionPointToStart(moduleOp.getBody());
+      // real call
+      body.call("enzymexla_lapack_" + fn,
+                {m, n, a, lda, tau, work, lwork, info});
+      body.call("free", {work});
+    });
 
-      auto func_type = LLVM::LLVMFunctionType::get(type_llvm_void,
-                                                   {
-                                                       type_llvm_ptr, // A
-                                                       type_llvm_ptr, // tau
-                                                       type_llvm_ptr, // info
-                                                   },
-                                                   false);
-
-      auto func = LLVM::LLVMFuncOp::create(rewriter, op.getLoc(), wrapper_fn,
-                                           func_type);
-      rewriter.setInsertionPointToStart(func.addEntryBlock(rewriter));
-
-      // `101` for row-major, `102` for col-major
-      auto layout = LLVM::ConstantOp::create(
-          rewriter, op.getLoc(), type_llvm_lapack_int,
-          rewriter.getIntegerAttr(type_lapack_int, 102));
-      auto m = LLVM::ConstantOp::create(
-          rewriter, op.getLoc(), type_llvm_lapack_int,
-          rewriter.getIntegerAttr(type_lapack_int, inputShape[0]));
-      auto n = LLVM::ConstantOp::create(
-          rewriter, op.getLoc(), type_llvm_lapack_int,
-          rewriter.getIntegerAttr(type_lapack_int, inputShape[1]));
-      auto lda = m;
-
-      // call to `lapacke_*geqrf*`
-      auto res = LLVM::CallOp::create(rewriter, op.getLoc(),
-                                      TypeRange{type_llvm_lapack_int},
-                                      SymbolRefAttr::get(ctx, bind_fn),
-                                      ValueRange{
-                                          layout.getResult(),
-                                          m.getResult(),
-                                          n.getResult(),
-                                          func.getArgument(0),
-                                          lda.getResult(),
-                                          func.getArgument(1),
-                                      });
-
-      LLVM::StoreOp::create(rewriter, op.getLoc(), res.getResult(),
-                            func.getArgument(2));
-      LLVM::ReturnOp::create(rewriter, op.getLoc(), ValueRange{});
-    }
-
-    // emit the `enzymexla.jit_call` op to `geqrf` wrapper
-    auto type_info = RankedTensorType::get({}, type_lapack_int);
-    auto info = stablehlo::ConstantOp::create(
-        rewriter, op.getLoc(), type_info,
-        cast<ElementsAttr>(makeAttr(type_info, -1)));
-
-    auto tsize = std::min(inputShape.front(), inputShape.back());
-    auto type_tau = RankedTensorType::get({tsize}, inputElementType);
-    auto tau = stablehlo::ConstantOp::create(
-        rewriter, op.getLoc(), type_tau,
-        cast<ElementsAttr>(makeAttr(type_tau, 0)));
-
-    SmallVector<bool> isColMajorArr = {true, true, true};
-    SmallVector<int64_t> operandRanks = {2, 1, 0};
-    auto operandLayouts =
-        getSHLOLayout(rewriter, operandRanks, isColMajorArr, 2);
-
-    SmallVector<Attribute> aliases;
-    for (int i = 0; i < 3; ++i) {
-      aliases.push_back(
-          stablehlo::OutputOperandAliasAttr::get(ctx, {i}, i, {}));
-    }
-
-    auto jit_call_op = enzymexla::JITCallOp::create(
-        rewriter, op.getLoc(), TypeRange{inputType, type_tau, type_info},
-        mlir::FlatSymbolRefAttr::get(ctx, wrapper_fn),
-        ValueRange{input, tau.getResult(), info.getResult()},
-        rewriter.getStringAttr(""),
-        /*operand_layouts=*/operandLayouts,
-        /*arg_attrs=*/nullptr,
-        /*res_attrs=*/nullptr,
-        /*output_operand_aliases=*/rewriter.getArrayAttr(aliases),
-        /*xla_side_effect_free=*/rewriter.getUnitAttr());
-
-    // replace enzymexla.lapack.geqrf with the jit_call
-    rewriter.replaceAllUsesWith(op.getResult(0), jit_call_op.getResult(0));
-    rewriter.replaceAllUsesWith(op.getResult(1), jit_call_op.getResult(1));
+    SmallVector<Value> results = jit.create();
     // `info` comes back as a LAPACK int, which can differ from the op's type
-    auto infoResult = stablehlo::ConvertOp::create(rewriter, op.getLoc(),
-                                                   op.getResult(2).getType(),
-                                                   jit_call_op.getResult(2));
-    rewriter.replaceAllUsesWith(op.getResult(2), infoResult);
-    rewriter.eraseOp(op);
+    results.back() = stablehlo::ConvertOp::create(
+        rewriter, op.getLoc(), op.getInfo().getType(), results.back());
+    rewriter.replaceOp(op, results);
 
     return success();
   }
 
   LogicalResult matchAndRewriteGPU(enzymexla::GeqrfOp op,
                                    PatternRewriter &rewriter) const {
+    auto type_info = cast<RankedTensorType>(op.getInfo().getType());
+    if (!type_info.hasStaticShape())
+      return rewriter.notifyMatchFailure(op,
+                                         "dynamic batch shapes not supported");
+
     auto ctx = op->getContext();
     LLVMTypeConverter typeConverter(ctx);
 
@@ -258,8 +267,6 @@ struct GeqrfOpLowering : public OpRewritePattern<enzymexla::GeqrfOp> {
 
     // Netlib's LAPACK returns `info`, but cuSOLVER doesn't
     // TODO what does JAX do?
-    auto type_info =
-        RankedTensorType::get({}, rewriter.getIntegerType(blasIntWidth));
     auto info_op = stablehlo::ConstantOp::create(
         rewriter, op.getLoc(), type_info,
         cast<ElementsAttr>(makeAttr(type_info, 0)));
@@ -272,6 +279,11 @@ struct GeqrfOpLowering : public OpRewritePattern<enzymexla::GeqrfOp> {
 
   LogicalResult matchAndRewriteTPU(enzymexla::GeqrfOp op,
                                    PatternRewriter &rewriter) const {
+    auto type_info = cast<RankedTensorType>(op.getInfo().getType());
+    if (!type_info.hasStaticShape())
+      return rewriter.notifyMatchFailure(op,
+                                         "dynamic batch shapes not supported");
+
     auto ctx = op->getContext();
     LLVMTypeConverter typeConverter(ctx);
 
@@ -297,8 +309,6 @@ struct GeqrfOpLowering : public OpRewritePattern<enzymexla::GeqrfOp> {
     rewriter.replaceAllUsesWith(op.getResult(1), customCall.getResult(1));
 
     // Netlib's LAPACK returns `info`, but TPU kernel doesn't
-    auto type_info =
-        RankedTensorType::get({}, rewriter.getIntegerType(blasIntWidth));
     auto info_op = stablehlo::ConstantOp::create(
         rewriter, op.getLoc(), type_info,
         cast<ElementsAttr>(makeAttr(type_info, 0)));
@@ -332,30 +342,20 @@ struct GeqrtOpLowering : public OpRewritePattern<enzymexla::GeqrtOp> {
                                                  "\"");
   }
 
-  // TODO get matrix sizes dynamically so that we don't need to create a
-  // function wrapper for each op instance
   LogicalResult matchAndRewriteCPU(enzymexla::GeqrtOp op,
                                    PatternRewriter &rewriter) const {
-    auto ctx = op->getContext();
-    LLVMTypeConverter typeConverter(ctx);
-
-    auto input = op.getOperand();
+    auto input = op.getInput();
     auto inputType = cast<RankedTensorType>(input.getType());
-    auto inputShape = inputType.getShape();
-    auto inputRank = static_cast<int64_t>(inputShape.size());
     auto inputElementType = inputType.getElementType();
+    if (!inputType.hasStaticShape())
+      return rewriter.notifyMatchFailure(op, "dynamic shapes not supported");
 
-    const int64_t numBatchDims = inputRank - 2;
-
-    if (numBatchDims > 0) {
+    auto batchShape = inputType.getShape().drop_back(2);
+    int64_t mSize = inputType.getShape().take_back(2)[0];
+    int64_t nSize = inputType.getShape().back();
+    if (cast<RankedTensorType>(op.getInfo().getType()).getShape() != batchShape)
       return rewriter.notifyMatchFailure(
-          op, "QR factorization with batch dimensions is not yet supported");
-    }
-
-    auto type_lapack_int = rewriter.getIntegerType(blasIntWidth);
-    auto type_llvm_lapack_int = typeConverter.convertType(type_lapack_int);
-    auto type_llvm_ptr = LLVM::LLVMPointerType::get(ctx);
-    auto type_llvm_void = LLVM::LLVMVoidType::get(ctx);
+          op, "`info` must have one element per matrix");
 
     std::string fn = "geqrt_";
     if (auto prefix = lapackPrecisionPrefix(inputElementType)) {
@@ -365,151 +365,67 @@ struct GeqrtOpLowering : public OpRewritePattern<enzymexla::GeqrtOp> {
       return rewriter.notifyMatchFailure(op, "unsupported element type");
     }
 
-    std::string bind_fn = "enzymexla_lapacke_" + fn;
-    std::string wrapper_fn = "enzymexla_wrapper_lapacke_" + fn;
+    // default block size is min(m, n)
+    int64_t minMN = std::min(mSize, nSize);
+    int64_t blockSize = op.getBlocksize().value_or(minMN);
+    assert(minMN >= blockSize &&
+           "Block size must be less than or equal to min(m, n)");
+    assert((!op.getBlocksize() || blockSize >= 1) &&
+           "Block size must be greater than or equal to 1");
 
-    // declare LAPACKE function declarations if not present
-    auto moduleOp = op->getParentOfType<ModuleOp>();
+    auto blasIntType = rewriter.getIntegerType(blasIntWidth);
+    SmallVector<int64_t> tShape(batchShape);
+    tShape.append({blockSize, minMN});
 
-    if (!moduleOp.lookupSymbol<LLVM::LLVMFuncOp>(bind_fn)) {
-      OpBuilder::InsertionGuard guard(rewriter);
-      rewriter.setInsertionPointToStart(moduleOp.getBody());
-      auto func_type =
-          LLVM::LLVMFunctionType::get(type_llvm_lapack_int,
-                                      {
-                                          type_llvm_lapack_int, // matrix_layout
-                                          type_llvm_lapack_int, // m
-                                          type_llvm_lapack_int, // n
-                                          type_llvm_lapack_int, // nb
-                                          type_llvm_ptr,        // *A
-                                          type_llvm_lapack_int, // lda
-                                          type_llvm_ptr,        // *T
-                                          type_llvm_lapack_int  // ldt
-                                      },
-                                      false);
-      LLVM::LLVMFuncOp::create(rewriter, op.getLoc(), bind_fn, func_type,
-                               LLVM::Linkage::External);
-    }
+    JITCallOpBuilder jit(rewriter, op.getLoc(),
+                         "enzymexla_wrapper_lapack_" + fn,
+                         /*sideEffectFree=*/true, batchShape);
+    JITOperand m = jit.in(
+        stablehlo::ConstantOp::create(
+            rewriter, op.getLoc(), rewriter.getIntegerAttr(blasIntType, mSize)),
+        /*batch=*/false);
+    JITOperand n = jit.in(
+        stablehlo::ConstantOp::create(
+            rewriter, op.getLoc(), rewriter.getIntegerAttr(blasIntType, nSize)),
+        /*batch=*/false);
+    JITOperand nb = jit.in(stablehlo::ConstantOp::create(
+                               rewriter, op.getLoc(),
+                               rewriter.getIntegerAttr(blasIntType, blockSize)),
+                           /*batch=*/false);
+    JITOperand a = jit.inout(input, ColMajor);
+    JITOperand lda = jit.in(
+        stablehlo::ConstantOp::create(
+            rewriter, op.getLoc(), rewriter.getIntegerAttr(blasIntType, mSize)),
+        /*batch=*/false);
+    JITOperand t =
+        jit.out(RankedTensorType::get(tShape, inputElementType), 0, ColMajor);
+    JITOperand ldt =
+        jit.in(stablehlo::ConstantOp::create(
+                   rewriter, op.getLoc(),
+                   rewriter.getIntegerAttr(blasIntType, blockSize)),
+               /*batch=*/false);
+    JITOperand info =
+        jit.out(RankedTensorType::get(batchShape, blasIntType), -1);
+    JITOperand workSize =
+        jit.in(stablehlo::ConstantOp::create(
+                   rewriter, op.getLoc(),
+                   rewriter.getI64IntegerAttr(blockSize * nSize)),
+               /*batch=*/false);
 
-    // WARN probably will need another function name encoding if we call to
-    // `geqrf`, `orgqr` or `ungqr` in other op insert wrapper function for
-    // `geqrf`
-    static int64_t fn_counter = 0;
-    fn_counter++;
+    jit.body([&](JITCallOpBodyBuilder &body) {
+      Value numElements =
+          LLVM::LoadOp::create(body, body.getI64Type(), body.arg(workSize));
+      Value work = allocateWorkspace(body, inputElementType, numElements);
+      body.call("enzymexla_lapack_" + fn,
+                {m, n, nb, a, lda, t, ldt, work, info});
+      body.call("free", {work});
+    });
 
-    wrapper_fn += std::to_string(fn_counter);
-    int64_t ldt_value = 0;
-    {
-      OpBuilder::InsertionGuard guard(rewriter);
-      rewriter.setInsertionPointToStart(moduleOp.getBody());
-
-      auto func_type = LLVM::LLVMFunctionType::get(type_llvm_void,
-                                                   {
-                                                       type_llvm_ptr, // A
-                                                       type_llvm_ptr, // T
-                                                       type_llvm_ptr, // info
-                                                   },
-                                                   false);
-
-      auto func = LLVM::LLVMFuncOp::create(rewriter, op.getLoc(), wrapper_fn,
-                                           func_type);
-      rewriter.setInsertionPointToStart(func.addEntryBlock(rewriter));
-
-      // `101` for row-major, `102` for col-major
-      auto layout = LLVM::ConstantOp::create(
-          rewriter, op.getLoc(), type_llvm_lapack_int,
-          rewriter.getIntegerAttr(type_lapack_int, 102));
-      auto m = LLVM::ConstantOp::create(
-          rewriter, op.getLoc(), type_llvm_lapack_int,
-          rewriter.getIntegerAttr(type_lapack_int, inputShape[0]));
-      auto n = LLVM::ConstantOp::create(
-          rewriter, op.getLoc(), type_llvm_lapack_int,
-          rewriter.getIntegerAttr(type_lapack_int, inputShape[1]));
-      auto lda = m;
-
-      int64_t nb_value = 0;
-      if (op.getBlocksize()) {
-        nb_value = op.getBlocksize().value();
-        assert(std::min(inputShape[0], inputShape[1]) >= nb_value &&
-               "Block size must be less than or equal to min(m, n)");
-        assert(nb_value >= 1 &&
-               "Block size must be greater than or equal to 1");
-      } else {
-        // default block size is min(m, n)
-        nb_value = std::min(inputShape[0], inputShape[1]);
-      }
-      auto nb_attr = rewriter.getIntegerAttr(type_lapack_int, nb_value);
-      auto nb_op = LLVM::ConstantOp::create(rewriter, op.getLoc(),
-                                            type_llvm_lapack_int, nb_attr);
-      // can reuse nb = ldt
-      ldt_value = nb_value;
-      auto ldt_op = nb_op;
-
-      auto A = func.getArgument(0);
-      auto T = func.getArgument(1);
-      auto info = func.getArgument(2);
-
-      // call to `lapacke_*geqrt*`
-      auto res = LLVM::CallOp::create(rewriter, op.getLoc(),
-                                      TypeRange{type_llvm_lapack_int},
-                                      SymbolRefAttr::get(ctx, bind_fn),
-                                      ValueRange{
-                                          layout.getResult(),
-                                          m.getResult(),
-                                          n.getResult(),
-                                          nb_op.getResult(),
-                                          A,
-                                          lda.getResult(),
-                                          T,
-                                          ldt_op.getResult(),
-                                      });
-
-      LLVM::StoreOp::create(rewriter, op.getLoc(), res.getResult(), info);
-      LLVM::ReturnOp::create(rewriter, op.getLoc(), ValueRange{});
-    }
-
-    // emit the `enzymexla.jit_call` op to `geqrt` wrapper
-    auto type_info = RankedTensorType::get({}, type_lapack_int);
-    auto info = stablehlo::ConstantOp::create(
-        rewriter, op.getLoc(), type_info,
-        cast<ElementsAttr>(makeAttr(type_info, -1)));
-
-    auto type_T = RankedTensorType::get(
-        {ldt_value, std::min(inputShape[0], inputShape[1])}, inputElementType);
-    auto T = stablehlo::ConstantOp::create(
-        rewriter, op.getLoc(), type_T, cast<ElementsAttr>(makeAttr(type_T, 0)));
-
-    SmallVector<bool> isColMajorArr = {true, true, true};
-    SmallVector<int64_t> operandRanks = {2, 2, 0};
-    auto operandLayouts =
-        getSHLOLayout(rewriter, operandRanks, isColMajorArr, 2);
-
-    SmallVector<Attribute> aliases;
-    for (int i = 0; i < 3; ++i) {
-      aliases.push_back(
-          stablehlo::OutputOperandAliasAttr::get(ctx, {i}, i, {}));
-    }
-
-    auto jit_call_op = enzymexla::JITCallOp::create(
-        rewriter, op.getLoc(), TypeRange{inputType, type_T, type_info},
-        mlir::FlatSymbolRefAttr::get(ctx, wrapper_fn),
-        ValueRange{input, T.getResult(), info.getResult()},
-        rewriter.getStringAttr(""),
-        /*operand_layouts=*/operandLayouts,
-        /*arg_attrs=*/nullptr,
-        /*res_attrs=*/nullptr,
-        /*output_operand_aliases=*/rewriter.getArrayAttr(aliases),
-        /*xla_side_effect_free=*/rewriter.getUnitAttr());
-
-    // replace enzymexla.lapack.geqrf with the jit_call
-    rewriter.replaceAllUsesWith(op.getResult(0), jit_call_op.getResult(0));
-    rewriter.replaceAllUsesWith(op.getResult(1), jit_call_op.getResult(1));
+    SmallVector<Value> results = jit.create();
     // `info` comes back as a LAPACK int, which can differ from the op's type
-    auto infoResult = stablehlo::ConvertOp::create(rewriter, op.getLoc(),
-                                                   op.getResult(2).getType(),
-                                                   jit_call_op.getResult(2));
-    rewriter.replaceAllUsesWith(op.getResult(2), infoResult);
-    rewriter.eraseOp(op);
+    results.back() = stablehlo::ConvertOp::create(
+        rewriter, op.getLoc(), op.getInfo().getType(), results.back());
+    rewriter.replaceOp(op, results);
 
     return success();
   }
@@ -537,33 +453,22 @@ struct OrgqrOpLowering : public OpRewritePattern<enzymexla::OrgqrOp> {
                                                  "\"");
   }
 
-  // TODO get matrix sizes dynamically so that we don't need to create a
-  // function wrapper for each op instance
   LogicalResult matchAndRewriteCPU(enzymexla::OrgqrOp op,
                                    PatternRewriter &rewriter) const {
-    auto ctx = op->getContext();
-    LLVMTypeConverter typeConverter(ctx);
-
-    auto input = op.getOperand(0);
+    auto input = op.getInput();
     auto inputType = cast<RankedTensorType>(input.getType());
-    auto inputShape = inputType.getShape();
-    auto inputRank = static_cast<int64_t>(inputShape.size());
     auto inputElementType = inputType.getElementType();
+    if (!inputType.hasStaticShape())
+      return rewriter.notifyMatchFailure(op, "dynamic shapes not supported");
 
-    auto tau = op.getOperand(1);
-
-    const int64_t numBatchDims = inputRank - 2;
-
-    if (numBatchDims > 0) {
+    auto batchShape = inputType.getShape().drop_back(2);
+    int64_t mSize = inputType.getShape().take_back(2)[0];
+    int64_t nSize = inputType.getShape().back();
+    auto tauShape = cast<RankedTensorType>(op.getTau().getType()).getShape();
+    if (tauShape.drop_back() != batchShape || tauShape.back() < 0)
       return rewriter.notifyMatchFailure(
-          op, "`enzymexla.lapack.orgqr` with batch dimensions on CPU is not "
-              "yet supported");
-    }
-
-    auto type_lapack_int = rewriter.getIntegerType(blasIntWidth);
-    auto type_llvm_lapack_int = typeConverter.convertType(type_lapack_int);
-    auto type_llvm_ptr = LLVM::LLVMPointerType::get(ctx);
-    auto type_llvm_void = LLVM::LLVMVoidType::get(ctx);
+          op,
+          "`tau` must be static and have the batch dimensions of the input");
 
     std::string fn = "gqr_";
     if (auto prefix = lapackPrecisionPrefix(inputElementType)) {
@@ -576,111 +481,59 @@ struct OrgqrOpLowering : public OpRewritePattern<enzymexla::OrgqrOp> {
       return rewriter.notifyMatchFailure(op, "unsupported element type");
     }
 
-    std::string bind_fn = "enzymexla_lapacke_" + fn;
-    std::string wrapper_fn = "enzymexla_wrapper_lapacke_" + fn;
+    auto blasIntType = rewriter.getIntegerType(blasIntWidth);
+    Type llvmElementType =
+        LLVMTypeConverter(rewriter.getContext()).convertType(inputElementType);
+    Type realType = inputElementType;
+    if (auto complexType = dyn_cast<ComplexType>(inputElementType))
+      realType = complexType.getElementType();
 
-    // declare LAPACKE function declarations if not present
-    auto moduleOp = op->getParentOfType<ModuleOp>();
+    JITCallOpBuilder jit(rewriter, op.getLoc(),
+                         "enzymexla_wrapper_lapack_" + fn,
+                         /*sideEffectFree=*/true, batchShape);
+    JITOperand m = jit.in(
+        stablehlo::ConstantOp::create(
+            rewriter, op.getLoc(), rewriter.getIntegerAttr(blasIntType, mSize)),
+        /*batch=*/false);
+    JITOperand n = jit.in(
+        stablehlo::ConstantOp::create(
+            rewriter, op.getLoc(), rewriter.getIntegerAttr(blasIntType, nSize)),
+        /*batch=*/false);
+    // one elementary reflector per entry of `tau`
+    JITOperand k =
+        jit.in(stablehlo::ConstantOp::create(
+                   rewriter, op.getLoc(),
+                   rewriter.getIntegerAttr(blasIntType, tauShape.back())),
+               /*batch=*/false);
+    JITOperand a = jit.inout(input, ColMajor);
+    JITOperand lda = jit.in(
+        stablehlo::ConstantOp::create(
+            rewriter, op.getLoc(), rewriter.getIntegerAttr(blasIntType, mSize)),
+        /*batch=*/false);
+    JITOperand tau = jit.in(op.getTau());
 
-    if (!moduleOp.lookupSymbol<LLVM::LLVMFuncOp>(bind_fn)) {
-      OpBuilder::InsertionGuard guard(rewriter);
-      rewriter.setInsertionPointToStart(moduleOp.getBody());
-      auto func_type =
-          LLVM::LLVMFunctionType::get(type_llvm_lapack_int,
-                                      {
-                                          type_llvm_lapack_int, // matrix_layout
-                                          type_llvm_lapack_int, // m
-                                          type_llvm_lapack_int, // n
-                                          type_llvm_lapack_int, // k
-                                          type_llvm_ptr,        // A
-                                          type_llvm_lapack_int, // lda
-                                          type_llvm_ptr         // tau
-                                      },
-                                      false);
-      LLVM::LLVMFuncOp::create(rewriter, op.getLoc(), bind_fn, func_type,
-                               LLVM::Linkage::External);
-    }
+    jit.body([&](JITCallOpBodyBuilder &body) {
+      // the op has no result to report `info`
+      Value info = allocateStackSlot(body, blasIntType, 0);
+      // `lwork = -1` makes the routine only write the optimal size to `work[0]`
+      Value lwork = allocateStackSlot(body, blasIntType, -1);
+      Value optimalSize = LLVM::AllocaOp::create(
+          body, LLVM::LLVMPointerType::get(body.getContext()), llvmElementType,
+          body.constant(body.getI64Type(), 1));
+      body.call("enzymexla_lapack_" + fn,
+                {m, n, k, a, lda, tau, optimalSize, lwork, info});
 
-    // WARN probably will need another function name encoding if we call to
-    // `geqrf`, `orgqr` or `ungqr` in other op insert wrapper function for
-    // `geqrf`
-    static int64_t fn_counter = 0;
-    fn_counter++;
+      // the size is the real part if the element type is complex
+      Value size = LLVM::FPToSIOp::create(
+          body, blasIntType, LLVM::LoadOp::create(body, realType, optimalSize));
+      LLVM::StoreOp::create(body, size, lwork);
+      Value work = allocateWorkspace(body, inputElementType, size);
+      body.call("enzymexla_lapack_" + fn,
+                {m, n, k, a, lda, tau, work, lwork, info});
+      body.call("free", {work});
+    });
 
-    wrapper_fn += std::to_string(fn_counter);
-    {
-      OpBuilder::InsertionGuard guard(rewriter);
-      rewriter.setInsertionPointToStart(moduleOp.getBody());
-
-      auto func_type = LLVM::LLVMFunctionType::get(type_llvm_void,
-                                                   {
-                                                       type_llvm_ptr, // A
-                                                       type_llvm_ptr, // tau
-                                                   },
-                                                   false);
-
-      auto func = LLVM::LLVMFuncOp::create(rewriter, op.getLoc(), wrapper_fn,
-                                           func_type);
-      rewriter.setInsertionPointToStart(func.addEntryBlock(rewriter));
-
-      // `101` for row-major, `102` for col-major
-      auto layout = LLVM::ConstantOp::create(
-          rewriter, op.getLoc(), type_llvm_lapack_int,
-          rewriter.getIntegerAttr(type_lapack_int, 102));
-      auto mC = inputShape[0];
-      auto m = LLVM::ConstantOp::create(
-          rewriter, op.getLoc(), type_llvm_lapack_int,
-          rewriter.getIntegerAttr(type_lapack_int, mC));
-      auto nC = inputShape[1];
-      auto n = LLVM::ConstantOp::create(
-          rewriter, op.getLoc(), type_llvm_lapack_int,
-          rewriter.getIntegerAttr(type_lapack_int, nC));
-      // one elementary reflector per entry of `tau`
-      auto k_value = cast<RankedTensorType>(tau.getType()).getShape().back();
-      auto k = LLVM::ConstantOp::create(
-          rewriter, op.getLoc(), type_llvm_lapack_int,
-          rewriter.getIntegerAttr(type_lapack_int, k_value));
-      auto lda = m;
-
-      // call to `lapacke_*(or|un)gqr*`
-      LLVM::CallOp::create(rewriter, op.getLoc(),
-                           TypeRange{type_llvm_lapack_int},
-                           SymbolRefAttr::get(ctx, bind_fn),
-                           ValueRange{
-                               layout.getResult(),
-                               m.getResult(),
-                               n.getResult(),
-                               k.getResult(),
-                               func.getArgument(0),
-                               lda.getResult(),
-                               func.getArgument(1),
-                           });
-
-      LLVM::ReturnOp::create(rewriter, op.getLoc(), ValueRange{});
-    }
-
-    // emit the `enzymexla.jit_call` op to `(or|un)gqr` wrapper
-    SmallVector<bool> isColMajorArr = {true, true};
-    SmallVector<int64_t> operandRanks = {2, 1};
-    auto operandLayouts =
-        getSHLOLayout(rewriter, operandRanks, isColMajorArr, 2);
-
-    SmallVector<Attribute> aliases;
-    aliases.push_back(stablehlo::OutputOperandAliasAttr::get(ctx, {}, 0, {}));
-
-    auto jit_call_op = enzymexla::JITCallOp::create(
-        rewriter, op.getLoc(), TypeRange{inputType},
-        mlir::FlatSymbolRefAttr::get(ctx, wrapper_fn), ValueRange{input, tau},
-        rewriter.getStringAttr(""),
-        /*operand_layouts=*/operandLayouts,
-        /*arg_attrs=*/nullptr,
-        /*res_attrs=*/nullptr,
-        /*output_operand_aliases=*/rewriter.getArrayAttr(aliases),
-        /*xla_side_effect_free=*/rewriter.getUnitAttr());
-
-    // replace enzymexla.lapack.geqrf with the jit_call
-    rewriter.replaceAllUsesWith(op.getResult(), jit_call_op.getResult(0));
-    rewriter.eraseOp(op);
+    rewriter.replaceOp(op, jit.create());
 
     return success();
   }
@@ -782,33 +635,35 @@ struct OrmqrOpLowering : public OpRewritePattern<enzymexla::OrmqrOp> {
                                                  "\"");
   }
 
-  // TODO get matrix sizes dynamically so that we don't need to create a
-  // function wrapper for each op instance
   LogicalResult matchAndRewriteCPU(enzymexla::OrmqrOp op,
                                    PatternRewriter &rewriter) const {
-    auto ctx = op->getContext();
-    LLVMTypeConverter typeConverter(ctx);
-
     auto A = op.getOperand(0);
     auto A_type = cast<RankedTensorType>(A.getType());
-    auto A_shape = A_type.getShape();
-    auto A_rank = static_cast<int64_t>(A_shape.size());
+    auto A_shape = A_type.getShape().take_back(2);
     auto A_eltype = A_type.getElementType();
 
     auto tau = op.getOperand(1);
     auto tau_type = cast<RankedTensorType>(tau.getType());
-    auto tau_shape = tau_type.getShape();
+    auto tau_shape = tau_type.getShape().take_back();
     auto tau_eltype = tau_type.getElementType();
 
     auto C = op.getOperand(2);
     auto C_type = cast<RankedTensorType>(C.getType());
-    auto C_shape = C_type.getShape();
-    auto C_rank = static_cast<int64_t>(C_shape.size());
+    auto C_shape = C_type.getShape().take_back(2);
     auto C_eltype = C_type.getElementType();
 
     auto output = op.getResult();
     auto output_type = cast<RankedTensorType>(output.getType());
-    auto output_shape = output_type.getShape();
+
+    if (!A_type.hasStaticShape() || !tau_type.hasStaticShape() ||
+        !C_type.hasStaticShape())
+      return rewriter.notifyMatchFailure(op, "dynamic shapes not supported");
+
+    auto batchShape = C_type.getShape().drop_back(2);
+    if (A_type.getShape().drop_back(2) != batchShape ||
+        tau_type.getShape().drop_back() != batchShape)
+      return rewriter.notifyMatchFailure(
+          op, "all operands must have the same batch dimensions");
 
     auto side_value = op.getSide() == enzymexla::LapackSide::left ? 'L' : 'R';
     char trans_value = 'N';
@@ -824,12 +679,10 @@ struct OrmqrOpLowering : public OpRewritePattern<enzymexla::OrmqrOp> {
       break;
     }
 
-    (void)output_shape;
-    (void)C_shape;
-    assert(output_shape == C_shape && "`enzymexla.lapack.ormqr` requires `C` "
-                                      "and `output` to have the same shape");
+    (void)output_type;
+    assert(output_type == C_type && "`enzymexla.lapack.ormqr` requires `C` "
+                                    "and `output` to have the same shape");
     (void)A_eltype;
-    (void)C_eltype;
     (void)tau_eltype;
     assert(A_eltype == C_eltype && A_eltype == tau_eltype &&
            "`enzymexla.lapack.ormqr` requires the same element type for all "
@@ -840,23 +693,14 @@ struct OrmqrOpLowering : public OpRewritePattern<enzymexla::OrmqrOp> {
     auto nC = C_shape[1];
     auto k_value = tau_shape[0];
 
-    if (A_rank - 2 > 0 || C_rank - 2 > 0) {
-      return rewriter.notifyMatchFailure(
-          op, "`enzymexla.lapack.orgqr` with batch dimensions on CPU is not "
-              "yet supported");
-    }
-
     (void)A_shape;
     assert(A_shape[0] >= A_shape[1] &&
            "`lapack.ormqr` with wide QR not yet supported. use "
            "`stablehlo.dynamic_update_slice` first");
-    (void)k_value;
     assert(A_shape[1] == k_value &&
            "second dimension of A and dimension of tau must match");
 
     (void)mA;
-    (void)mC;
-    (void)nC;
     if (side_value == 'L') {
       assert(mC == mA && "for a left-sided multiplication, the first dimension "
                          "of C, must equal the first dimension of A");
@@ -866,15 +710,6 @@ struct OrmqrOpLowering : public OpRewritePattern<enzymexla::OrmqrOp> {
                          "dimension of C, must equal the first dimension of A");
       assert(nC >= k_value && "invalid number of reflectors: k should be <= n");
     }
-
-    auto lda_value = A_shape[0];
-    auto ldc_value = C_shape[0];
-
-    auto type_lapack_int = rewriter.getIntegerType(blasIntWidth);
-    auto type_llvm_lapack_int = typeConverter.convertType(type_lapack_int);
-    auto type_llvm_ptr = LLVM::LLVMPointerType::get(ctx);
-    auto type_llvm_void = LLVM::LLVMVoidType::get(ctx);
-    auto type_llvm_char = rewriter.getIntegerType(8);
 
     std::string fn = "mqr_";
     if (auto prefix = lapackPrecisionPrefix(A_eltype)) {
@@ -887,134 +722,78 @@ struct OrmqrOpLowering : public OpRewritePattern<enzymexla::OrmqrOp> {
       return rewriter.notifyMatchFailure(op, "unsupported element type");
     }
 
-    std::string bind_fn = "enzymexla_lapacke_" + fn;
-    std::string wrapper_fn = "enzymexla_wrapper_lapacke_" + fn;
+    auto blasIntType = rewriter.getIntegerType(blasIntWidth);
+    Type llvmElementType =
+        LLVMTypeConverter(rewriter.getContext()).convertType(C_eltype);
+    Type realType = C_eltype;
+    if (auto complexType = dyn_cast<ComplexType>(C_eltype))
+      realType = complexType.getElementType();
+    auto charType = rewriter.getIntegerType(8);
 
-    // declare LAPACKE function declarations if not present
-    auto moduleOp = op->getParentOfType<ModuleOp>();
+    JITCallOpBuilder jit(rewriter, op.getLoc(),
+                         "enzymexla_wrapper_lapack_" + fn,
+                         /*sideEffectFree=*/true, batchShape);
+    JITOperand side = jit.in(stablehlo::ConstantOp::create(
+                                 rewriter, op.getLoc(),
+                                 rewriter.getIntegerAttr(charType, side_value)),
+                             /*batch=*/false);
+    JITOperand trans =
+        jit.in(stablehlo::ConstantOp::create(
+                   rewriter, op.getLoc(),
+                   rewriter.getIntegerAttr(charType, trans_value)),
+               /*batch=*/false);
+    JITOperand m = jit.in(
+        stablehlo::ConstantOp::create(rewriter, op.getLoc(),
+                                      rewriter.getIntegerAttr(blasIntType, mC)),
+        /*batch=*/false);
+    JITOperand n = jit.in(
+        stablehlo::ConstantOp::create(rewriter, op.getLoc(),
+                                      rewriter.getIntegerAttr(blasIntType, nC)),
+        /*batch=*/false);
+    JITOperand k = jit.in(stablehlo::ConstantOp::create(
+                              rewriter, op.getLoc(),
+                              rewriter.getIntegerAttr(blasIntType, k_value)),
+                          /*batch=*/false);
+    JITOperand a = jit.in(A, ColMajor);
+    JITOperand lda =
+        jit.in(stablehlo::ConstantOp::create(
+                   rewriter, op.getLoc(),
+                   rewriter.getIntegerAttr(blasIntType, A_shape[0])),
+               /*batch=*/false);
+    JITOperand reflectors = jit.in(tau);
+    JITOperand c = jit.inout(C, ColMajor);
+    JITOperand ldc =
+        jit.in(stablehlo::ConstantOp::create(
+                   rewriter, op.getLoc(),
+                   rewriter.getIntegerAttr(blasIntType, C_shape[0])),
+               /*batch=*/false);
 
-    if (!moduleOp.lookupSymbol<LLVM::LLVMFuncOp>(bind_fn)) {
-      OpBuilder::InsertionGuard guard(rewriter);
-      rewriter.setInsertionPointToStart(moduleOp.getBody());
-      auto func_type =
-          LLVM::LLVMFunctionType::get(type_llvm_lapack_int,
-                                      {
-                                          type_llvm_lapack_int, // matrix_layout
-                                          type_llvm_char,       // side
-                                          type_llvm_char,       // trans
-                                          type_llvm_lapack_int, // m
-                                          type_llvm_lapack_int, // n
-                                          type_llvm_lapack_int, // k
-                                          type_llvm_ptr,        // A
-                                          type_llvm_lapack_int, // lda
-                                          type_llvm_ptr,        // tau
-                                          type_llvm_ptr,        // C
-                                          type_llvm_lapack_int, // ldc
-                                      },
-                                      false);
-      LLVM::LLVMFuncOp::create(rewriter, op.getLoc(), bind_fn, func_type,
-                               LLVM::Linkage::External);
-    }
+    jit.body([&](JITCallOpBodyBuilder &body) {
+      // the op has no result to report `info`
+      Value info = allocateStackSlot(body, blasIntType, 0);
+      // Fortran compilers append the length of each character argument
+      Value charLen = body.constant(rewriter.getI64Type(), 1);
+      // `lwork = -1` makes the routine only write the optimal size to `work[0]`
+      Value lwork = allocateStackSlot(body, blasIntType, -1);
+      Value optimalSize = LLVM::AllocaOp::create(
+          body, LLVM::LLVMPointerType::get(body.getContext()), llvmElementType,
+          body.constant(body.getI64Type(), 1));
+      body.call("enzymexla_lapack_" + fn,
+                {side, trans, m, n, k, a, lda, reflectors, c, ldc, optimalSize,
+                 lwork, info, charLen, charLen});
 
-    // WARN probably will need another function name encoding if we call to
-    // `geqrf`, `orgqr` or `ungqr` in other op insert wrapper function for
-    // `geqrf`
-    static int64_t fn_counter = 0;
-    fn_counter++;
+      // the size is the real part if the element type is complex
+      Value size = LLVM::FPToSIOp::create(
+          body, blasIntType, LLVM::LoadOp::create(body, realType, optimalSize));
+      LLVM::StoreOp::create(body, size, lwork);
+      Value work = allocateWorkspace(body, C_eltype, size);
+      body.call("enzymexla_lapack_" + fn,
+                {side, trans, m, n, k, a, lda, reflectors, c, ldc, work, lwork,
+                 info, charLen, charLen});
+      body.call("free", {work});
+    });
 
-    wrapper_fn += std::to_string(fn_counter);
-    {
-      OpBuilder::InsertionGuard guard(rewriter);
-      rewriter.setInsertionPointToStart(moduleOp.getBody());
-
-      auto func_type = LLVM::LLVMFunctionType::get(type_llvm_void,
-                                                   {
-                                                       type_llvm_ptr, // A
-                                                       type_llvm_ptr, // tau
-                                                       type_llvm_ptr, // C
-                                                   },
-                                                   false);
-
-      auto func = LLVM::LLVMFuncOp::create(rewriter, op.getLoc(), wrapper_fn,
-                                           func_type);
-      rewriter.setInsertionPointToStart(func.addEntryBlock(rewriter));
-
-      // `101` for row-major, `102` for col-major
-      auto layout = LLVM::ConstantOp::create(
-          rewriter, op.getLoc(), type_llvm_lapack_int,
-          rewriter.getIntegerAttr(type_lapack_int, 102));
-
-      auto side = LLVM::ConstantOp::create(
-          rewriter, op.getLoc(), type_llvm_char,
-          rewriter.getIntegerAttr(type_llvm_char, side_value));
-
-      auto trans = LLVM::ConstantOp::create(
-          rewriter, op.getLoc(), type_llvm_char,
-          rewriter.getIntegerAttr(type_llvm_char, trans_value));
-
-      auto m = LLVM::ConstantOp::create(
-          rewriter, op.getLoc(), type_llvm_lapack_int,
-          rewriter.getIntegerAttr(type_lapack_int, mC));
-
-      auto n = LLVM::ConstantOp::create(
-          rewriter, op.getLoc(), type_llvm_lapack_int,
-          rewriter.getIntegerAttr(type_lapack_int, nC));
-
-      auto k = LLVM::ConstantOp::create(
-          rewriter, op.getLoc(), type_llvm_lapack_int,
-          rewriter.getIntegerAttr(type_lapack_int, k_value));
-
-      auto lda = LLVM::ConstantOp::create(
-          rewriter, op.getLoc(), type_llvm_lapack_int,
-          rewriter.getIntegerAttr(type_lapack_int, lda_value));
-
-      auto ldc = LLVM::ConstantOp::create(
-          rewriter, op.getLoc(), type_llvm_lapack_int,
-          rewriter.getIntegerAttr(type_lapack_int, ldc_value));
-
-      // call to `lapacke_*(or|un)mqr*`
-      LLVM::CallOp::create(rewriter, op.getLoc(),
-                           TypeRange{type_llvm_lapack_int},
-                           SymbolRefAttr::get(ctx, bind_fn),
-                           ValueRange{
-                               layout.getResult(),
-                               side.getResult(),
-                               trans.getResult(),
-                               m.getResult(),
-                               n.getResult(),
-                               k.getResult(),
-                               func.getArgument(0),
-                               lda.getResult(),
-                               func.getArgument(1),
-                               func.getArgument(2),
-                               ldc.getResult(),
-                           });
-
-      LLVM::ReturnOp::create(rewriter, op.getLoc(), ValueRange{});
-    }
-
-    // emit the `enzymexla.jit_call` op to `(or|un)mqr` wrapper
-    SmallVector<bool> isColMajorArr = {true, true, true};
-    SmallVector<int64_t> operandRanks = {2, 1, 2};
-    auto operandLayouts =
-        getSHLOLayout(rewriter, operandRanks, isColMajorArr, 2);
-
-    SmallVector<Attribute> aliases;
-    aliases.push_back(stablehlo::OutputOperandAliasAttr::get(ctx, {}, 2, {}));
-
-    auto jit_call_op = enzymexla::JITCallOp::create(
-        rewriter, op.getLoc(), TypeRange{C_type},
-        mlir::FlatSymbolRefAttr::get(ctx, wrapper_fn), ValueRange{A, tau, C},
-        rewriter.getStringAttr(""),
-        /*operand_layouts=*/operandLayouts,
-        /*arg_attrs=*/nullptr,
-        /*res_attrs=*/nullptr,
-        /*output_operand_aliases=*/rewriter.getArrayAttr(aliases),
-        /*xla_side_effect_free=*/rewriter.getUnitAttr());
-
-    // replace enzymexla.lapack.geqrf with the jit_call
-    rewriter.replaceAllUsesWith(op.getResult(), jit_call_op.getResult(0));
-    rewriter.eraseOp(op);
+    rewriter.replaceOp(op, jit.create());
 
     return success();
   }
@@ -1042,34 +821,35 @@ struct GemqrtOpLowering : public OpRewritePattern<enzymexla::GemqrtOp> {
                                                  "\"");
   }
 
-  // TODO get matrix sizes dynamically so that we don't need to create a
-  // function wrapper for each op instance
   LogicalResult matchAndRewriteCPU(enzymexla::GemqrtOp op,
                                    PatternRewriter &rewriter) const {
-    auto ctx = op->getContext();
-    LLVMTypeConverter typeConverter(ctx);
-
     auto V = op.getOperand(0);
     auto V_type = cast<RankedTensorType>(V.getType());
-    auto V_shape = V_type.getShape();
-    auto V_rank = static_cast<int64_t>(V_shape.size());
+    auto V_shape = V_type.getShape().take_back(2);
     auto V_eltype = V_type.getElementType();
 
     auto T = op.getOperand(1);
     auto T_type = cast<RankedTensorType>(T.getType());
-    auto T_shape = T_type.getShape();
-    auto T_rank = T_type.getRank();
+    auto T_shape = T_type.getShape().take_back(2);
     auto T_eltype = T_type.getElementType();
 
     auto C = op.getOperand(2);
     auto C_type = cast<RankedTensorType>(C.getType());
-    auto C_shape = C_type.getShape();
-    auto C_rank = static_cast<int64_t>(C_shape.size());
+    auto C_shape = C_type.getShape().take_back(2);
     auto C_eltype = C_type.getElementType();
 
     auto output = op.getResult();
     auto output_type = cast<RankedTensorType>(output.getType());
-    auto output_shape = output_type.getShape();
+
+    if (!V_type.hasStaticShape() || !T_type.hasStaticShape() ||
+        !C_type.hasStaticShape())
+      return rewriter.notifyMatchFailure(op, "dynamic shapes not supported");
+
+    auto batchShape = C_type.getShape().drop_back(2);
+    if (V_type.getShape().drop_back(2) != batchShape ||
+        T_type.getShape().drop_back(2) != batchShape)
+      return rewriter.notifyMatchFailure(
+          op, "all operands must have the same batch dimensions");
 
     auto side_value = op.getSide() == enzymexla::LapackSide::left ? 'L' : 'R';
     char trans_value = 'N';
@@ -1085,27 +865,15 @@ struct GemqrtOpLowering : public OpRewritePattern<enzymexla::GemqrtOp> {
       break;
     }
 
-    assert(V_rank == 2 &&
-           "`enzymexla.lapack.gemqrt` requires `V` to be a matrix");
-    assert(T_rank == 2 &&
-           "`enzymexla.lapack.gemqrt` requires `T` to be a matrix");
-    assert(C_rank == 2 &&
-           "`enzymexla.lapack.gemqrt` requires `C` to be a matrix");
-    (void)output_shape;
-    assert(output_shape == C_shape && "`enzymexla.lapack.gemqrt` requires `C` "
-                                      "and `output` to have the same shape");
+    (void)output_type;
+    assert(output_type == C_type && "`enzymexla.lapack.gemqrt` requires `C` "
+                                    "and `output` to have the same shape");
 
     (void)V_eltype;
     (void)T_eltype;
     assert(V_eltype == C_eltype && V_eltype == T_eltype &&
            "`enzymexla.lapack.gemqrt` requires the same element type for all "
            "operands");
-
-    if (V_rank - 2 > 0 || T_rank - 2 > 0 || C_rank - 2 > 0) {
-      return rewriter.notifyMatchFailure(
-          op, "`enzymexla.lapack.orgqr` with batch dimensions on CPU is not "
-              "yet supported");
-    }
 
     auto nb_value = T_shape[0];
     auto k_value = T_shape[1];
@@ -1133,12 +901,6 @@ struct GemqrtOpLowering : public OpRewritePattern<enzymexla::GemqrtOp> {
              "invalid number of reflectors: k should be <= n");
     }
 
-    auto type_lapack_int = rewriter.getIntegerType(blasIntWidth);
-    auto type_llvm_lapack_int = typeConverter.convertType(type_lapack_int);
-    auto type_llvm_ptr = LLVM::LLVMPointerType::get(ctx);
-    auto type_llvm_void = LLVM::LLVMVoidType::get(ctx);
-    auto type_llvm_char = rewriter.getIntegerType(8);
-
     std::string fn = "gemqrt_";
     if (auto prefix = lapackPrecisionPrefix(C_eltype)) {
       fn = *prefix + fn;
@@ -1147,146 +909,77 @@ struct GemqrtOpLowering : public OpRewritePattern<enzymexla::GemqrtOp> {
       return rewriter.notifyMatchFailure(op, "unsupported element type");
     }
 
-    std::string bind_fn = "enzymexla_lapacke_" + fn;
-    std::string wrapper_fn = "enzymexla_wrapper_lapacke_" + fn;
+    auto blasIntType = rewriter.getIntegerType(blasIntWidth);
+    auto charType = rewriter.getIntegerType(8);
 
-    // declare LAPACKE function declarations if not present
-    auto moduleOp = op->getParentOfType<ModuleOp>();
+    JITCallOpBuilder jit(rewriter, op.getLoc(),
+                         "enzymexla_wrapper_lapack_" + fn,
+                         /*sideEffectFree=*/true, batchShape);
+    JITOperand side = jit.in(stablehlo::ConstantOp::create(
+                                 rewriter, op.getLoc(),
+                                 rewriter.getIntegerAttr(charType, side_value)),
+                             /*batch=*/false);
+    JITOperand trans =
+        jit.in(stablehlo::ConstantOp::create(
+                   rewriter, op.getLoc(),
+                   rewriter.getIntegerAttr(charType, trans_value)),
+               /*batch=*/false);
+    JITOperand m = jit.in(stablehlo::ConstantOp::create(
+                              rewriter, op.getLoc(),
+                              rewriter.getIntegerAttr(blasIntType, C_shape[0])),
+                          /*batch=*/false);
+    JITOperand n = jit.in(stablehlo::ConstantOp::create(
+                              rewriter, op.getLoc(),
+                              rewriter.getIntegerAttr(blasIntType, C_shape[1])),
+                          /*batch=*/false);
+    JITOperand k = jit.in(stablehlo::ConstantOp::create(
+                              rewriter, op.getLoc(),
+                              rewriter.getIntegerAttr(blasIntType, k_value)),
+                          /*batch=*/false);
+    JITOperand nb = jit.in(stablehlo::ConstantOp::create(
+                               rewriter, op.getLoc(),
+                               rewriter.getIntegerAttr(blasIntType, nb_value)),
+                           /*batch=*/false);
+    JITOperand v = jit.in(V, ColMajor);
+    JITOperand ldv =
+        jit.in(stablehlo::ConstantOp::create(
+                   rewriter, op.getLoc(),
+                   rewriter.getIntegerAttr(blasIntType, ldv_value)),
+               /*batch=*/false);
+    JITOperand t = jit.in(T, ColMajor);
+    JITOperand ldt =
+        jit.in(stablehlo::ConstantOp::create(
+                   rewriter, op.getLoc(),
+                   rewriter.getIntegerAttr(blasIntType, ldt_value)),
+               /*batch=*/false);
+    JITOperand c = jit.inout(C, ColMajor);
+    JITOperand ldc =
+        jit.in(stablehlo::ConstantOp::create(
+                   rewriter, op.getLoc(),
+                   rewriter.getIntegerAttr(blasIntType, ldc_value)),
+               /*batch=*/false);
+    JITOperand workSize = jit.in(
+        stablehlo::ConstantOp::create(
+            rewriter, op.getLoc(),
+            rewriter.getI64IntegerAttr(
+                nb_value * (side_value == 'L' ? C_shape[1] : C_shape[0]))),
+        /*batch=*/false);
 
-    if (!moduleOp.lookupSymbol<LLVM::LLVMFuncOp>(bind_fn)) {
-      OpBuilder::InsertionGuard guard(rewriter);
-      rewriter.setInsertionPointToStart(moduleOp.getBody());
-      auto func_type =
-          LLVM::LLVMFunctionType::get(type_llvm_lapack_int,
-                                      {
-                                          type_llvm_lapack_int, // matrix_layout
-                                          type_llvm_char,       // side
-                                          type_llvm_char,       // trans
-                                          type_llvm_lapack_int, // m
-                                          type_llvm_lapack_int, // n
-                                          type_llvm_lapack_int, // k
-                                          type_llvm_lapack_int, // nb
-                                          type_llvm_ptr,        // V
-                                          type_llvm_lapack_int, // ldv
-                                          type_llvm_ptr,        // T
-                                          type_llvm_lapack_int, // ldt
-                                          type_llvm_ptr,        // C
-                                          type_llvm_lapack_int, // ldc
-                                      },
-                                      false);
-      LLVM::LLVMFuncOp::create(rewriter, op.getLoc(), bind_fn, func_type,
-                               LLVM::Linkage::External);
-    }
+    jit.body([&](JITCallOpBodyBuilder &body) {
+      // the op has no result to report `info`
+      Value info = allocateStackSlot(body, blasIntType, 0);
+      // Fortran compilers append the length of each character argument
+      Value charLen = body.constant(rewriter.getI64Type(), 1);
+      Value numElements =
+          LLVM::LoadOp::create(body, body.getI64Type(), body.arg(workSize));
+      Value work = allocateWorkspace(body, C_eltype, numElements);
+      body.call("enzymexla_lapack_" + fn,
+                {side, trans, m, n, k, nb, v, ldv, t, ldt, c, ldc, work, info,
+                 charLen, charLen});
+      body.call("free", {work});
+    });
 
-    // WARN probably will need another function name encoding if we call to
-    // `geqrf`, `orgqr` or `ungqr` in other op insert wrapper function for
-    // `geqrf`
-    static int64_t fn_counter = 0;
-    fn_counter++;
-
-    wrapper_fn += std::to_string(fn_counter);
-    {
-      OpBuilder::InsertionGuard guard(rewriter);
-      rewriter.setInsertionPointToStart(moduleOp.getBody());
-
-      auto func_type = LLVM::LLVMFunctionType::get(type_llvm_void,
-                                                   {
-                                                       type_llvm_ptr, // A
-                                                       type_llvm_ptr, // tau
-                                                       type_llvm_ptr, // C
-                                                   },
-                                                   false);
-
-      auto func = LLVM::LLVMFuncOp::create(rewriter, op.getLoc(), wrapper_fn,
-                                           func_type);
-      rewriter.setInsertionPointToStart(func.addEntryBlock(rewriter));
-
-      // `101` for row-major, `102` for col-major
-      auto layout = LLVM::ConstantOp::create(
-          rewriter, op.getLoc(), type_llvm_lapack_int,
-          rewriter.getIntegerAttr(type_lapack_int, 102));
-
-      auto side = LLVM::ConstantOp::create(
-          rewriter, op.getLoc(), type_llvm_char,
-          rewriter.getIntegerAttr(type_llvm_char, side_value));
-
-      auto trans = LLVM::ConstantOp::create(
-          rewriter, op.getLoc(), type_llvm_char,
-          rewriter.getIntegerAttr(type_llvm_char, trans_value));
-
-      auto m = LLVM::ConstantOp::create(
-          rewriter, op.getLoc(), type_llvm_lapack_int,
-          rewriter.getIntegerAttr(type_lapack_int, C_shape[0]));
-
-      auto n = LLVM::ConstantOp::create(
-          rewriter, op.getLoc(), type_llvm_lapack_int,
-          rewriter.getIntegerAttr(type_lapack_int, C_shape[1]));
-
-      auto k = LLVM::ConstantOp::create(
-          rewriter, op.getLoc(), type_llvm_lapack_int,
-          rewriter.getIntegerAttr(type_lapack_int, k_value));
-
-      auto nb = LLVM::ConstantOp::create(
-          rewriter, op.getLoc(), type_llvm_lapack_int,
-          rewriter.getIntegerAttr(type_lapack_int, nb_value));
-
-      auto ldv = LLVM::ConstantOp::create(
-          rewriter, op.getLoc(), type_llvm_lapack_int,
-          rewriter.getIntegerAttr(type_lapack_int, ldv_value));
-
-      auto ldt = LLVM::ConstantOp::create(
-          rewriter, op.getLoc(), type_llvm_lapack_int,
-          rewriter.getIntegerAttr(type_lapack_int, ldt_value));
-
-      auto ldc = LLVM::ConstantOp::create(
-          rewriter, op.getLoc(), type_llvm_lapack_int,
-          rewriter.getIntegerAttr(type_lapack_int, ldc_value));
-
-      // call to `lapacke_*(or|un)mqr*`
-      LLVM::CallOp::create(rewriter, op.getLoc(),
-                           TypeRange{type_llvm_lapack_int},
-                           SymbolRefAttr::get(ctx, bind_fn),
-                           ValueRange{
-                               layout.getResult(),
-                               side.getResult(),
-                               trans.getResult(),
-                               m.getResult(),
-                               n.getResult(),
-                               k.getResult(),
-                               nb.getResult(),
-                               func.getArgument(0), // V
-                               ldv.getResult(),
-                               func.getArgument(1), // T
-                               ldt.getResult(),
-                               func.getArgument(2), // C
-                               ldc.getResult(),
-                           });
-
-      LLVM::ReturnOp::create(rewriter, op.getLoc(), ValueRange{});
-    }
-
-    // emit the `enzymexla.jit_call` op to `(or|un)mqr` wrapper
-    SmallVector<bool> isColMajorArr = {true, true, true};
-    SmallVector<int64_t> operandRanks = {2, 2, 2};
-    auto operandLayouts =
-        getSHLOLayout(rewriter, operandRanks, isColMajorArr, 2);
-
-    SmallVector<Attribute> aliases;
-    aliases.push_back(stablehlo::OutputOperandAliasAttr::get(ctx, {}, 2, {}));
-
-    auto jit_call_op = enzymexla::JITCallOp::create(
-        rewriter, op.getLoc(), TypeRange{C_type},
-        mlir::FlatSymbolRefAttr::get(ctx, wrapper_fn), ValueRange{V, T, C},
-        rewriter.getStringAttr(""),
-        /*operand_layouts=*/operandLayouts,
-        /*arg_attrs=*/nullptr,
-        /*res_attrs=*/nullptr,
-        /*output_operand_aliases=*/rewriter.getArrayAttr(aliases),
-        /*xla_side_effect_free=*/rewriter.getUnitAttr());
-
-    // replace enzymexla.lapack.geqrf with the jit_call
-    rewriter.replaceAllUsesWith(op.getResult(), jit_call_op.getResult(0));
-    rewriter.eraseOp(op);
+    rewriter.replaceOp(op, jit.create());
 
     return success();
   }
@@ -2240,9 +1933,11 @@ LogicalResult lowerSVDAlgorithmCPU(OpTy op, PatternRewriter &rewriter,
   std::string bind_fn = "enzymexla_lapack_" + fn;
   std::string wrapper_fn = "enzymexla_wrapper_lapack_" + fn;
 
-  if (isfull) {
+  // the wrapper hard-codes the LAPACK job, so we encode it in its name
+  if (!op.getComputeUv())
+    wrapper_fn += "_novecs";
+  else if (isfull)
     wrapper_fn += "_full";
-  }
 
   // declare LAPACK function declarations if not present
   auto moduleOp = op->template getParentOfType<ModuleOp>();
@@ -2562,7 +2257,7 @@ LogicalResult lowerSVDAlgorithmCPU(OpTy op, PatternRewriter &rewriter,
     auto batchOp = enzyme::BatchOp::create(
         rewriter, op.getLoc(),
         TypeRange{UResultType, SResultType, VTResultType, infoType},
-        mlir::FlatSymbolRefAttr::get(op.getContext(), wrapper_fn),
+        mlir::FlatSymbolRefAttr::get(op.getContext(), shlo_wrapper_fn),
         ValueRange{input}, rewriter.getDenseI64ArrayAttr(batchShape));
 
     UResult = batchOp.getResult(0);
@@ -2888,15 +2583,11 @@ struct PotrfOpLowering : public OpRewritePattern<enzymexla::PotrfOp> {
 
     auto input = op.getOperand();
     auto inputType = cast<RankedTensorType>(input.getType());
-    auto inputShape = inputType.getShape();
-    auto inputRank = inputType.getRank();
+    auto inputShape = inputType.getShape().take_back(2);
+    auto batchShape = inputType.getShape().drop_back(2);
     auto inputElementType = inputType.getElementType();
-
-    const int64_t numBatchDims = inputRank - 2;
-    if (numBatchDims > 0)
-      return rewriter.notifyMatchFailure(
-          op,
-          "Cholesky factorization with batch dimensions is not yet supported");
+    auto unbatchedInputType =
+        RankedTensorType::get(inputShape, inputElementType);
 
     auto type_lapack_int = rewriter.getIntegerType(blasIntWidth);
     auto type_lapack_char = rewriter.getIntegerType(sizeof(char) * 8);
@@ -2960,28 +2651,8 @@ struct PotrfOpLowering : public OpRewritePattern<enzymexla::PotrfOp> {
       LLVM::ReturnOp::create(rewriter, op.getLoc(), ValueRange{});
     }
 
-    // emit constants for the wrapper function call
     auto type_uplo = RankedTensorType::get({}, type_lapack_char);
-    auto uplo = stablehlo::ConstantOp::create(
-        rewriter, op.getLoc(), type_uplo,
-        cast<ElementsAttr>(
-            makeAttr(type_uplo, op.getUploAttr().getBlasChar())));
-
-    auto type_n = RankedTensorType::get({}, type_lapack_int);
-    auto n = stablehlo::ConstantOp::create(
-        rewriter, op.getLoc(), type_n,
-        cast<ElementsAttr>(makeAttr(type_n, inputShape[inputRank - 1])));
-
-    auto type_lda = RankedTensorType::get({}, type_lapack_int);
-    auto lda = stablehlo::ConstantOp::create(
-        rewriter, op.getLoc(), type_lda,
-        cast<ElementsAttr>(makeAttr(type_lda, inputShape[inputRank - 1])));
-
-    // emit placeholder for info
-    auto type_info = RankedTensorType::get({}, type_lapack_int);
-    auto info = stablehlo::ConstantOp::create(
-        rewriter, op.getLoc(), type_info,
-        cast<ElementsAttr>(makeAttr(type_info, -1)));
+    auto type_int = RankedTensorType::get({}, type_lapack_int);
 
     SmallVector<bool> isColMajorArr = {true, true, true, true, true};
     SmallVector<int64_t> operandRanks = {0, 0, 2, 0, 0};
@@ -2996,23 +2667,40 @@ struct PotrfOpLowering : public OpRewritePattern<enzymexla::PotrfOp> {
         stablehlo::OutputOperandAliasAttr::get(ctx, {1}, 4, {}),
     };
 
-    auto jit_call_op = enzymexla::JITCallOp::create(
-        rewriter, op.getLoc(), TypeRange{inputType, type_info},
-        mlir::FlatSymbolRefAttr::get(ctx, wrapper_fn),
-        ValueRange{uplo, n, input, lda, info.getResult()},
-        rewriter.getStringAttr(""),
-        /*operand_layouts=*/operandLayouts,
-        /*arg_attrs=*/nullptr,
-        /*res_attrs=*/nullptr,
-        /*output_operand_aliases=*/rewriter.getArrayAttr(aliases),
-        /*xla_side_effect_free=*/rewriter.getUnitAttr());
+    auto createCall = [&](ValueRange operands) {
+      auto uplo = stablehlo::ConstantOp::create(
+          rewriter, op.getLoc(), type_uplo,
+          cast<ElementsAttr>(
+              makeAttr(type_uplo, op.getUploAttr().getBlasChar())));
+      auto n = stablehlo::ConstantOp::create(
+          rewriter, op.getLoc(), type_int,
+          cast<ElementsAttr>(makeAttr(type_int, inputShape[1])));
+      auto lda = stablehlo::ConstantOp::create(
+          rewriter, op.getLoc(), type_int,
+          cast<ElementsAttr>(makeAttr(type_int, inputShape[1])));
+      // placeholder for info
+      auto info = stablehlo::ConstantOp::create(
+          rewriter, op.getLoc(), type_int,
+          cast<ElementsAttr>(makeAttr(type_int, -1)));
+      return enzymexla::JITCallOp::create(
+          rewriter, op.getLoc(), TypeRange{unbatchedInputType, type_int},
+          mlir::FlatSymbolRefAttr::get(ctx, wrapper_fn),
+          ValueRange{uplo, n, operands[0], lda, info},
+          rewriter.getStringAttr(""),
+          /*operand_layouts=*/operandLayouts,
+          /*arg_attrs=*/nullptr,
+          /*res_attrs=*/nullptr,
+          /*output_operand_aliases=*/rewriter.getArrayAttr(aliases),
+          /*xla_side_effect_free=*/rewriter.getUnitAttr());
+    };
 
     // replace enzymexla.lapack.potrf with the jit_call
-    rewriter.replaceAllUsesWith(op.getResult(0), jit_call_op.getResult(0));
+    auto results =
+        createBatchedJITCall(rewriter, op, batchShape, input, createCall);
+    rewriter.replaceAllUsesWith(op.getResult(0), results[0]);
     // `info` comes back as a LAPACK int, which can differ from the op's type
-    auto infoResult = stablehlo::ConvertOp::create(rewriter, op.getLoc(),
-                                                   op.getResult(1).getType(),
-                                                   jit_call_op.getResult(1));
+    auto infoResult = stablehlo::ConvertOp::create(
+        rewriter, op.getLoc(), op.getResult(1).getType(), results[1]);
     rewriter.replaceAllUsesWith(op.getResult(1), infoResult);
     rewriter.eraseOp(op);
 
@@ -3476,20 +3164,466 @@ private:
   }
 };
 
+struct SyevdOpLowering : public OpRewritePattern<enzymexla::SyevdOp> {
+  std::string backend;
+  int64_t blasIntWidth;
+
+  SyevdOpLowering(std::string backend, int64_t blasIntWidth,
+                  MLIRContext *context, PatternBenefit benefit = 1)
+      : OpRewritePattern(context, benefit), backend(backend),
+        blasIntWidth(blasIntWidth) {}
+
+  LogicalResult matchAndRewrite(enzymexla::SyevdOp op,
+                                PatternRewriter &rewriter) const override {
+    auto inputType = cast<RankedTensorType>(op.getInput().getType());
+    if (!inputType.hasStaticShape())
+      return op.emitOpError() << "requires a static shape to be lowered";
+
+    if (!lapackPrecisionPrefix(inputType.getElementType()))
+      return op.emitOpError() << "Unsupported input element type: "
+                              << inputType.getElementType();
+
+    if (backend == "cpu")
+      return matchAndRewriteCPU(op, rewriter);
+    else if (backend == "cuda" || backend == "rocm")
+      return matchAndRewriteGPU(op, rewriter);
+    else if (backend == "tpu")
+      return matchAndRewriteTPU(op, rewriter);
+
+    return op.emitOpError() << "Unsupported backend: " << backend;
+  }
+
+private:
+  LogicalResult matchAndRewriteCPU(enzymexla::SyevdOp op,
+                                   PatternRewriter &rewriter) const {
+    auto inputType = cast<RankedTensorType>(op.getInput().getType());
+    auto elementType = inputType.getElementType();
+    auto batchShape = inputType.getShape().drop_back(2);
+    int64_t size = inputType.getShape().back();
+
+    auto eigenvaluesType =
+        cast<RankedTensorType>(op.getEigenvalues().getType());
+    auto blasIntType = rewriter.getIntegerType(blasIntWidth);
+    auto charType = rewriter.getI8Type();
+
+    std::string fn = *lapackPrecisionPrefix(elementType) + "syevd_";
+
+    JITCallOpBuilder jit(rewriter, op.getLoc(),
+                         "enzymexla_wrapper_lapack_" + fn,
+                         /*sideEffectFree=*/true, batchShape);
+    JITOperand jobz =
+        jit.in(stablehlo::ConstantOp::create(
+                   rewriter, op.getLoc(),
+                   rewriter.getIntegerAttr(
+                       charType, op.getComputeEigenvectors() ? 'V' : 'N')),
+               /*batch=*/false);
+    // `F` means that both triangles are valid, but LAPACK only takes `U` or `L`
+    JITOperand uplo =
+        jit.in(stablehlo::ConstantOp::create(
+                   rewriter, op.getLoc(),
+                   rewriter.getIntegerAttr(
+                       charType,
+                       op.getUplo() == enzymexla::LapackUplo::U ? 'U' : 'L')),
+               /*batch=*/false);
+    JITOperand n = jit.in(
+        stablehlo::ConstantOp::create(
+            rewriter, op.getLoc(), rewriter.getIntegerAttr(blasIntType, size)),
+        /*batch=*/false);
+    JITOperand a = jit.inout(op.getInput(), ColMajor);
+    JITOperand lda = jit.in(
+        stablehlo::ConstantOp::create(
+            rewriter, op.getLoc(),
+            rewriter.getIntegerAttr(blasIntType, std::max<int64_t>(1, size))),
+        /*batch=*/false);
+    JITOperand w = jit.out(eigenvaluesType, 0);
+    JITOperand info =
+        jit.out(RankedTensorType::get(batchShape, blasIntType), -1);
+
+    jit.body([&](JITCallOpBodyBuilder &body) {
+      // Fortran compilers append the length of each character argument
+      Value charLen = body.constant(body.getI64Type(), 1);
+      // sizes of -1 make the routine only write the optimal sizes to the first
+      // element of each workspace
+      Value lwork = allocateStackSlot(body, blasIntType, -1);
+      Value liwork = allocateStackSlot(body, blasIntType, -1);
+      Value optimalWorkSize = LLVM::AllocaOp::create(
+          body, LLVM::LLVMPointerType::get(body.getContext()), elementType,
+          body.constant(body.getI64Type(), 1));
+      Value optimalIworkSize = allocateStackSlot(body, blasIntType, 0);
+      body.call("enzymexla_lapack_" + fn,
+                {jobz, uplo, n, a, lda, w, optimalWorkSize, lwork,
+                 optimalIworkSize, liwork, info, charLen, charLen});
+
+      Value workSize = LLVM::FPToSIOp::create(
+          body, blasIntType,
+          LLVM::LoadOp::create(body, elementType, optimalWorkSize));
+      LLVM::StoreOp::create(body, workSize, lwork);
+      Value work = allocateWorkspace(body, elementType, workSize);
+      Value iworkSize =
+          LLVM::LoadOp::create(body, blasIntType, optimalIworkSize);
+      LLVM::StoreOp::create(body, iworkSize, liwork);
+      Value iwork = allocateWorkspace(body, blasIntType, iworkSize);
+
+      body.call("enzymexla_lapack_" + fn,
+                {jobz, uplo, n, a, lda, w, work, lwork, iwork, liwork, info,
+                 charLen, charLen});
+      body.call("free", {work});
+      body.call("free", {iwork});
+    });
+
+    SmallVector<Value> results = jit.create({w, a, info});
+    // LAPACK destroys the input if the eigenvectors are not computed
+    if (!op.getComputeEigenvectors())
+      results[1] = stablehlo::ConstantOp::create(
+          rewriter, op.getLoc(), inputType,
+          cast<ElementsAttr>(makeAttr(inputType, 0)));
+    // `info` comes back as a LAPACK int, which can differ from the op's type
+    results[2] = stablehlo::ConvertOp::create(
+        rewriter, op.getLoc(), op.getInfo().getType(), results[2]);
+    rewriter.replaceOp(op, results);
+
+    return success();
+  }
+
+  // https://github.com/jax-ml/jax/blob/main/jax/_src/lax/linalg.py
+  // (`_eigh_cpu_gpu_lowering`)
+  LogicalResult matchAndRewriteGPU(enzymexla::SyevdOp op,
+                                   PatternRewriter &rewriter) const {
+    auto ctx = op->getContext();
+    auto loc = op.getLoc();
+    auto inputType = cast<RankedTensorType>(op.getInput().getType());
+    auto infoType = cast<RankedTensorType>(op.getInfo().getType());
+    auto rank = inputType.getRank();
+
+    // The kernel always computes the eigenvectors. `algorithm = 0` lets it pick
+    // Jacobi for small matrices and divide and conquer for the rest.
+    auto uint8Type = rewriter.getIntegerType(8, /*isSigned=*/false);
+    auto backendConfig = rewriter.getDictionaryAttr({
+        rewriter.getNamedAttr("algorithm",
+                              rewriter.getIntegerAttr(uint8Type, 0)),
+        rewriter.getNamedAttr(
+            "lower",
+            rewriter.getBoolAttr(op.getUplo() != enzymexla::LapackUplo::U)),
+    });
+
+    SmallVector<Type> resultTypes = {
+        inputType, op.getEigenvalues().getType(),
+        RankedTensorType::get(infoType.getShape(), rewriter.getI32Type())};
+
+    auto customCall = stablehlo::CustomCallOp::create(
+        rewriter, loc, resultTypes, ValueRange{op.getInput()},
+        rewriter.getStringAttr(backend == "cuda" ? "cusolver_syevd_ffi"
+                                                 : "hipsolver_syevd_ffi"),
+        /*has_side_effect*/ nullptr,
+        /*backend_config*/ backendConfig,
+        /*api_version*/
+        stablehlo::CustomCallApiVersionAttr::get(
+            ctx, stablehlo::CustomCallApiVersion::API_VERSION_TYPED_FFI),
+        /*calledcomputations*/ nullptr,
+        /*operand_layouts*/
+        getSHLOLayout(rewriter, {rank}, SmallVector<bool>(1, true), rank),
+        /*result_layouts*/
+        getSHLOLayout(rewriter, {rank, rank - 1, rank - 2},
+                      SmallVector<bool>(3, true), rank),
+        /*output_operand_aliases*/
+        rewriter.getArrayAttr(
+            {stablehlo::OutputOperandAliasAttr::get(ctx, {0}, 0, {})}),
+        /*result_tilings*/ nullptr);
+
+    auto info = stablehlo::ConvertOp::create(rewriter, loc, infoType,
+                                             customCall.getResult(2));
+    rewriter.replaceOp(
+        op, ValueRange{customCall.getResult(1), customCall.getResult(0), info});
+    return success();
+  }
+
+  // https://github.com/jax-ml/jax/blob/main/jax/_src/tpu/linalg/eigh.py
+  // (`_eigh_tpu_lowering`)
+  LogicalResult matchAndRewriteTPU(enzymexla::SyevdOp op,
+                                   PatternRewriter &rewriter) const {
+    auto loc = op.getLoc();
+    auto inputType = cast<RankedTensorType>(op.getInput().getType());
+
+    // emit `stablehlo.custom_call` to the Jacobi `@Eigh` kernel from XLA, whose
+    // options are "lower,sort_eigenvalues,max_iterations,tolerance"
+    std::string backendConfig =
+        op.getUplo() != enzymexla::LapackUplo::U ? "1" : "0";
+    backendConfig += ",1,100,1e-6";
+
+    auto customCall = stablehlo::CustomCallOp::create(
+        rewriter, loc, TypeRange{inputType, op.getEigenvalues().getType()},
+        ValueRange{op.getInput()}, rewriter.getStringAttr("Eigh"),
+        /*has_side_effect*/ nullptr,
+        /*backend_config*/ rewriter.getStringAttr(backendConfig),
+        /*api_version*/ nullptr,
+        /*calledcomputations*/ nullptr,
+        /*operand_layouts*/ nullptr,
+        /*result_layouts*/ nullptr,
+        /*output_operand_aliases*/ nullptr,
+        /*result_tilings*/ nullptr);
+
+    // Netlib's LAPACK returns `info`, but the TPU kernel doesn't
+    auto info = anyNonFiniteValue(rewriter, loc, op.getInfo().getType(),
+                                  customCall.getResult(0), inputType.getRank());
+    rewriter.replaceOp(
+        op, ValueRange{customCall.getResult(1), customCall.getResult(0), info});
+    return success();
+  }
+};
+
+struct HeevdOpLowering : public OpRewritePattern<enzymexla::HeevdOp> {
+  std::string backend;
+  int64_t blasIntWidth;
+
+  HeevdOpLowering(std::string backend, int64_t blasIntWidth,
+                  MLIRContext *context, PatternBenefit benefit = 1)
+      : OpRewritePattern(context, benefit), backend(backend),
+        blasIntWidth(blasIntWidth) {}
+
+  LogicalResult matchAndRewrite(enzymexla::HeevdOp op,
+                                PatternRewriter &rewriter) const override {
+    auto inputType = cast<RankedTensorType>(op.getInput().getType());
+    if (!inputType.hasStaticShape())
+      return op.emitOpError() << "requires a static shape to be lowered";
+
+    if (!lapackPrecisionPrefix(inputType.getElementType()))
+      return op.emitOpError() << "Unsupported input element type: "
+                              << inputType.getElementType();
+
+    if (backend == "cpu")
+      return matchAndRewriteCPU(op, rewriter);
+    else if (backend == "cuda" || backend == "rocm")
+      return matchAndRewriteGPU(op, rewriter);
+    else if (backend == "tpu")
+      return matchAndRewriteTPU(op, rewriter);
+
+    return op.emitOpError() << "Unsupported backend: " << backend;
+  }
+
+private:
+  LogicalResult matchAndRewriteCPU(enzymexla::HeevdOp op,
+                                   PatternRewriter &rewriter) const {
+    auto inputType = cast<RankedTensorType>(op.getInput().getType());
+    auto elementType = inputType.getElementType();
+    auto batchShape = inputType.getShape().drop_back(2);
+    int64_t size = inputType.getShape().back();
+
+    auto eigenvaluesType =
+        cast<RankedTensorType>(op.getEigenvalues().getType());
+    auto blasIntType = rewriter.getIntegerType(blasIntWidth);
+    auto charType = rewriter.getI8Type();
+    Type realType = eigenvaluesType.getElementType();
+    Type llvmElementType =
+        LLVMTypeConverter(rewriter.getContext()).convertType(elementType);
+
+    std::string fn = *lapackPrecisionPrefix(elementType) + "heevd_";
+
+    JITCallOpBuilder jit(rewriter, op.getLoc(),
+                         "enzymexla_wrapper_lapack_" + fn,
+                         /*sideEffectFree=*/true, batchShape);
+    JITOperand jobz =
+        jit.in(stablehlo::ConstantOp::create(
+                   rewriter, op.getLoc(),
+                   rewriter.getIntegerAttr(
+                       charType, op.getComputeEigenvectors() ? 'V' : 'N')),
+               /*batch=*/false);
+    // `F` means that both triangles are valid, but LAPACK only takes `U` or `L`
+    JITOperand uplo =
+        jit.in(stablehlo::ConstantOp::create(
+                   rewriter, op.getLoc(),
+                   rewriter.getIntegerAttr(
+                       charType,
+                       op.getUplo() == enzymexla::LapackUplo::U ? 'U' : 'L')),
+               /*batch=*/false);
+    JITOperand n = jit.in(
+        stablehlo::ConstantOp::create(
+            rewriter, op.getLoc(), rewriter.getIntegerAttr(blasIntType, size)),
+        /*batch=*/false);
+    JITOperand a = jit.inout(op.getInput(), ColMajor);
+    JITOperand lda = jit.in(
+        stablehlo::ConstantOp::create(
+            rewriter, op.getLoc(),
+            rewriter.getIntegerAttr(blasIntType, std::max<int64_t>(1, size))),
+        /*batch=*/false);
+    JITOperand w = jit.out(eigenvaluesType, 0);
+    JITOperand info =
+        jit.out(RankedTensorType::get(batchShape, blasIntType), -1);
+
+    jit.body([&](JITCallOpBodyBuilder &body) {
+      // Fortran compilers append the length of each character argument
+      Value charLen = body.constant(body.getI64Type(), 1);
+      // sizes of -1 make the routine only write the optimal sizes to the first
+      // element of each workspace
+      Value lwork = allocateStackSlot(body, blasIntType, -1);
+      Value lrwork = allocateStackSlot(body, blasIntType, -1);
+      Value liwork = allocateStackSlot(body, blasIntType, -1);
+      Value optimalWorkSize = LLVM::AllocaOp::create(
+          body, LLVM::LLVMPointerType::get(body.getContext()), llvmElementType,
+          body.constant(body.getI64Type(), 1));
+      Value optimalRworkSize = LLVM::AllocaOp::create(
+          body, LLVM::LLVMPointerType::get(body.getContext()), realType,
+          body.constant(body.getI64Type(), 1));
+      Value optimalIworkSize = allocateStackSlot(body, blasIntType, 0);
+      body.call("enzymexla_lapack_" + fn,
+                {jobz, uplo, n, a, lda, w, optimalWorkSize, lwork,
+                 optimalRworkSize, lrwork, optimalIworkSize, liwork, info,
+                 charLen, charLen});
+
+      // the size of `work` is the real part of its first element
+      Value workSize = LLVM::FPToSIOp::create(
+          body, blasIntType,
+          LLVM::LoadOp::create(body, realType, optimalWorkSize));
+      LLVM::StoreOp::create(body, workSize, lwork);
+      Value work = allocateWorkspace(body, elementType, workSize);
+      Value rworkSize = LLVM::FPToSIOp::create(
+          body, blasIntType,
+          LLVM::LoadOp::create(body, realType, optimalRworkSize));
+      LLVM::StoreOp::create(body, rworkSize, lrwork);
+      Value rwork = allocateWorkspace(body, realType, rworkSize);
+      Value iworkSize =
+          LLVM::LoadOp::create(body, blasIntType, optimalIworkSize);
+      LLVM::StoreOp::create(body, iworkSize, liwork);
+      Value iwork = allocateWorkspace(body, blasIntType, iworkSize);
+
+      body.call("enzymexla_lapack_" + fn,
+                {jobz, uplo, n, a, lda, w, work, lwork, rwork, lrwork, iwork,
+                 liwork, info, charLen, charLen});
+      body.call("free", {work});
+      body.call("free", {rwork});
+      body.call("free", {iwork});
+    });
+
+    SmallVector<Value> results = jit.create({w, a, info});
+    // LAPACK destroys the input if the eigenvectors are not computed
+    if (!op.getComputeEigenvectors())
+      results[1] = stablehlo::ConstantOp::create(
+          rewriter, op.getLoc(), inputType,
+          cast<ElementsAttr>(makeAttr(inputType, 0)));
+    // `info` comes back as a LAPACK int, which can differ from the op's type
+    results[2] = stablehlo::ConvertOp::create(
+        rewriter, op.getLoc(), op.getInfo().getType(), results[2]);
+    rewriter.replaceOp(op, results);
+
+    return success();
+  }
+
+  // https://github.com/jax-ml/jax/blob/main/jax/_src/lax/linalg.py
+  // (`_eigh_cpu_gpu_lowering`)
+  LogicalResult matchAndRewriteGPU(enzymexla::HeevdOp op,
+                                   PatternRewriter &rewriter) const {
+    auto ctx = op->getContext();
+    auto loc = op.getLoc();
+    auto inputType = cast<RankedTensorType>(op.getInput().getType());
+    auto infoType = cast<RankedTensorType>(op.getInfo().getType());
+    auto rank = inputType.getRank();
+
+    // The kernel always computes the eigenvectors. `algorithm = 0` lets it pick
+    // Jacobi for small matrices and divide and conquer for the rest.
+    auto uint8Type = rewriter.getIntegerType(8, /*isSigned=*/false);
+    auto backendConfig = rewriter.getDictionaryAttr({
+        rewriter.getNamedAttr("algorithm",
+                              rewriter.getIntegerAttr(uint8Type, 0)),
+        rewriter.getNamedAttr(
+            "lower",
+            rewriter.getBoolAttr(op.getUplo() != enzymexla::LapackUplo::U)),
+    });
+
+    SmallVector<Type> resultTypes = {
+        inputType, op.getEigenvalues().getType(),
+        RankedTensorType::get(infoType.getShape(), rewriter.getI32Type())};
+
+    auto customCall = stablehlo::CustomCallOp::create(
+        rewriter, loc, resultTypes, ValueRange{op.getInput()},
+        rewriter.getStringAttr(backend == "cuda" ? "cusolver_syevd_ffi"
+                                                 : "hipsolver_syevd_ffi"),
+        /*has_side_effect*/ nullptr,
+        /*backend_config*/ backendConfig,
+        /*api_version*/
+        stablehlo::CustomCallApiVersionAttr::get(
+            ctx, stablehlo::CustomCallApiVersion::API_VERSION_TYPED_FFI),
+        /*calledcomputations*/ nullptr,
+        /*operand_layouts*/
+        getSHLOLayout(rewriter, {rank}, SmallVector<bool>(1, true), rank),
+        /*result_layouts*/
+        getSHLOLayout(rewriter, {rank, rank - 1, rank - 2},
+                      SmallVector<bool>(3, true), rank),
+        /*output_operand_aliases*/
+        rewriter.getArrayAttr(
+            {stablehlo::OutputOperandAliasAttr::get(ctx, {0}, 0, {})}),
+        /*result_tilings*/ nullptr);
+
+    auto info = stablehlo::ConvertOp::create(rewriter, loc, infoType,
+                                             customCall.getResult(2));
+    rewriter.replaceOp(
+        op, ValueRange{customCall.getResult(1), customCall.getResult(0), info});
+    return success();
+  }
+
+  // https://github.com/jax-ml/jax/blob/main/jax/_src/tpu/linalg/eigh.py
+  // (`_eigh_tpu_lowering`)
+  LogicalResult matchAndRewriteTPU(enzymexla::HeevdOp op,
+                                   PatternRewriter &rewriter) const {
+    auto loc = op.getLoc();
+    auto inputType = cast<RankedTensorType>(op.getInput().getType());
+
+    // emit `stablehlo.custom_call` to the Jacobi `@Eigh` kernel from XLA, whose
+    // options are "lower,sort_eigenvalues,max_iterations,tolerance"
+    std::string backendConfig =
+        op.getUplo() != enzymexla::LapackUplo::U ? "1" : "0";
+    backendConfig += ",1,100,1e-6";
+
+    auto customCall = stablehlo::CustomCallOp::create(
+        rewriter, loc, TypeRange{inputType, op.getEigenvalues().getType()},
+        ValueRange{op.getInput()}, rewriter.getStringAttr("Eigh"),
+        /*has_side_effect*/ nullptr,
+        /*backend_config*/ rewriter.getStringAttr(backendConfig),
+        /*api_version*/ nullptr,
+        /*calledcomputations*/ nullptr,
+        /*operand_layouts*/ nullptr,
+        /*result_layouts*/ nullptr,
+        /*output_operand_aliases*/ nullptr,
+        /*result_tilings*/ nullptr);
+
+    // Netlib's LAPACK returns `info`, but the TPU kernel doesn't
+    auto info = anyNonFiniteValue(rewriter, loc, op.getInfo().getType(),
+                                  customCall.getResult(0), inputType.getRank());
+    rewriter.replaceOp(
+        op, ValueRange{customCall.getResult(1), customCall.getResult(0), info});
+    return success();
+  }
+};
+
+static WalkResult checkLapackOp(Operation *op) {
+  if (isa<enzymexla::GeqrfOp, enzymexla::GeqrtOp, enzymexla::OrgqrOp,
+          enzymexla::OrmqrOp, enzymexla::GemqrtOp, enzymexla::GetrfOp,
+          enzymexla::GetriOp, enzymexla::GesvdOp, enzymexla::GesddOp,
+          enzymexla::GesvjOp, enzymexla::PotrfOp, enzymexla::GtsvOp,
+          enzymexla::SyevdOp, enzymexla::HeevdOp>(op))
+    return WalkResult::interrupt();
+  return WalkResult::advance();
+}
+
 struct LowerEnzymeXLALapackPass
     : public enzyme::impl::LowerEnzymeXLALapackPassBase<
           LowerEnzymeXLALapackPass> {
   using Base::Base;
 
   void runOnOperation() override {
-    auto context = getOperation()->getContext();
+    Operation *op = getOperation();
+    if (!op->walk(checkLapackOp).wasInterrupted()) {
+      markAllAnalysesPreserved();
+      return;
+    }
+
+    auto context = op->getContext();
     RewritePatternSet patterns(context);
 
-    patterns.add<GeqrfOpLowering, GeqrtOpLowering, OrgqrOpLowering,
-                 OrmqrOpLowering, GemqrtOpLowering, GetrfOpLowering,
-                 GetriOpLowering, GesvdOpLowering, GesddOpLowering,
-                 GesvjOpLowering, PotrfOpLowering, GtsvOpLowering>(
-        backend, blasIntWidth, context);
+    patterns
+        .add<GeqrfOpLowering, GeqrtOpLowering, OrgqrOpLowering, OrmqrOpLowering,
+             GemqrtOpLowering, GetrfOpLowering, GetriOpLowering,
+             GesvdOpLowering, GesddOpLowering, GesvjOpLowering, PotrfOpLowering,
+             GtsvOpLowering, SyevdOpLowering, HeevdOpLowering>(
+            backend, blasIntWidth, context);
 
     GreedyRewriteConfig config;
     config.enableFolding();
@@ -3503,7 +3637,8 @@ struct LowerEnzymeXLALapackPass
       if (isa<enzymexla::GeqrfOp, enzymexla::GeqrtOp, enzymexla::OrgqrOp,
               enzymexla::OrmqrOp, enzymexla::GemqrtOp, enzymexla::GetrfOp,
               enzymexla::GetriOp, enzymexla::GesvdOp, enzymexla::GesddOp,
-              enzymexla::GesvjOp, enzymexla::PotrfOp, enzymexla::GtsvOp>(op)) {
+              enzymexla::GesvjOp, enzymexla::PotrfOp, enzymexla::GtsvOp,
+              enzymexla::SyevdOp, enzymexla::HeevdOp>(op)) {
         op->emitError("Failed to lower enzymexla.lapack operation");
         return WalkResult::interrupt();
       }

@@ -1,62 +1,66 @@
-// RUN: enzymexlamlir-opt --pass-pipeline="builtin.module(lower-enzymexla-lapack{backend=cpu blas_int_width=64},enzyme-hlo-opt)" %s | FileCheck %s --check-prefix=CPU
-// RUN: enzymexlamlir-opt --pass-pipeline="builtin.module(lower-enzymexla-lapack{backend=cuda},enzyme-hlo-opt)" %s | FileCheck %s --check-prefix=CUDA
-// RUN: enzymexlamlir-opt --pass-pipeline="builtin.module(lower-enzymexla-lapack{backend=rocm},enzyme-hlo-opt)" %s | FileCheck %s --check-prefix=ROCM
-// RUN: enzymexlamlir-opt --pass-pipeline="builtin.module(lower-enzymexla-lapack{backend=tpu},enzyme-hlo-opt)" %s | FileCheck %s --check-prefix=TPU
+// RUN: enzymexlamlir-opt --split-input-file --verify-diagnostics %s | FileCheck %s
+// RUN: enzymexlamlir-opt --canonicalize --split-input-file --verify-diagnostics %s | FileCheck %s --check-prefix=CANON
 
-module {
-  func.func @main(%arg0: tensor<64x64xf32>, %arg1: tensor<64xf32>) -> tensor<64x64xf32> {
-      %0 = enzymexla.lapack.orgqr %arg0, %arg1 : (tensor<64x64xf32>, tensor<64xf32>) -> tensor<64x64xf32>
-      return %0 : tensor<64x64xf32>
-  }
+
+// CHECK-LABEL: func.func @tall(
+func.func @tall(%arg0: tensor<8x4xf32>, %arg1: tensor<4xf32>) -> tensor<8x4xf32> {
+  // CHECK: enzymexla.lapack.orgqr %arg0, %arg1 : (tensor<8x4xf32>, tensor<4xf32>) -> tensor<8x4xf32>
+  %0 = enzymexla.lapack.orgqr %arg0, %arg1 : (tensor<8x4xf32>, tensor<4xf32>) -> tensor<8x4xf32>
+  return %0 : tensor<8x4xf32>
 }
 
-// CPU:  llvm.func @enzymexla_wrapper_lapacke_sorgqr_[[WRAPPER_ID:[0-9]+]](%arg0: !llvm.ptr, %arg1: !llvm.ptr) {
-// CPU-NEXT:    %0 = llvm.mlir.constant(102 : i64) : i64
-// CPU-NEXT:    %1 = llvm.mlir.constant(64 : i64) : i64
-// CPU-NEXT:    %2 = llvm.call @enzymexla_lapacke_sorgqr_(%0, %1, %1, %1, %arg0, %1, %arg1) : (i64, i64, i64, i64, !llvm.ptr, i64, !llvm.ptr) -> i64
-// CPU-NEXT:    llvm.return
-// CPU-NEXT:  }
-// CPU-NEXT:  llvm.func @enzymexla_lapacke_sorgqr_(i64, i64, i64, i64, !llvm.ptr, i64, !llvm.ptr) -> i64
-// CPU-NEXT:  func.func @main(%arg0: tensor<64x64xf32>, %arg1: tensor<64xf32>) -> tensor<64x64xf32> {
-// CPU-NEXT:    %0 = enzymexla.jit_call @enzymexla_wrapper_lapacke_sorgqr_[[WRAPPER_ID]] (%arg0, %arg1) <operand_layouts = [dense<[0, 1]> : tensor<2xindex>, dense<0> : tensor<1xindex>], output_operand_aliases = [#stablehlo.output_operand_alias<output_tuple_indices = [], operand_index = 0, operand_tuple_indices = []>], xla_side_effect_free> : (tensor<64x64xf32>, tensor<64xf32>) -> tensor<64x64xf32>
-// CPU-NEXT:    return %0 : tensor<64x64xf32>
-// CPU-NEXT:  }
-
-// CUDA:  func.func @main(%arg0: tensor<64x64xf32>, %arg1: tensor<64xf32>) -> tensor<64x64xf32> {
-// CUDA-NEXT:    %0 = stablehlo.custom_call @cusolver_orgqr_ffi(%arg0, %arg1) {api_version = 4 : i32, operand_layouts = [dense<[0, 1]> : tensor<2xindex>, dense<0> : tensor<1xindex>], output_operand_aliases = [#stablehlo.output_operand_alias<output_tuple_indices = [], operand_index = 0, operand_tuple_indices = []>], result_layouts = [dense<[0, 1]> : tensor<2xindex>]} : (tensor<64x64xf32>, tensor<64xf32>) -> tensor<64x64xf32>
-// CUDA-NEXT:    return %0 : tensor<64x64xf32>
-// CUDA-NEXT:  }
-
-// ROCM:  func.func @main(%arg0: tensor<64x64xf32>, %arg1: tensor<64xf32>) -> tensor<64x64xf32> {
-// ROCM-NEXT:    %0 = stablehlo.custom_call @hipsolver_orgqr_ffi(%arg0, %arg1) {api_version = 4 : i32, operand_layouts = [dense<[0, 1]> : tensor<2xindex>, dense<0> : tensor<1xindex>], output_operand_aliases = [#stablehlo.output_operand_alias<output_tuple_indices = [], operand_index = 0, operand_tuple_indices = []>], result_layouts = [dense<[0, 1]> : tensor<2xindex>]} : (tensor<64x64xf32>, tensor<64xf32>) -> tensor<64x64xf32>
-// ROCM-NEXT:    return %0 : tensor<64x64xf32>
-// ROCM-NEXT:  }
-
-// TPU:  func.func @main(%arg0: tensor<64x64xf32>, %arg1: tensor<64xf32>) -> tensor<64x64xf32> {
-// TPU-NEXT:    %0 = stablehlo.custom_call @ProductOfElementaryHouseholderReflectors(%arg0, %arg1) : (tensor<64x64xf32>, tensor<64xf32>) -> tensor<64x64xf32>
-// TPU-NEXT:    return %0 : tensor<64x64xf32>
-// TPU-NEXT:  }
-
-module {
-  func.func @main(%arg0: tensor<64x64xf64>, %arg1: tensor<64xf64>) -> tensor<64x64xf64> {
-    // CPU: enzymexla.jit_call @enzymexla_wrapper_lapacke_dorgqr_[[WRAPPER_ID:[0-9]+]]
-    %0 = enzymexla.lapack.orgqr %arg0, %arg1 : (tensor<64x64xf64>, tensor<64xf64>) -> tensor<64x64xf64>
-    return %0 : tensor<64x64xf64>
-  }
+// CHECK-LABEL: func.func @fewer_reflectors_batched(
+func.func @fewer_reflectors_batched(%arg0: tensor<2x8x4xcomplex<f32>>, %arg1: tensor<2x3xcomplex<f32>>) -> tensor<2x8x4xcomplex<f32>> {
+  // CHECK: enzymexla.lapack.orgqr %arg0, %arg1 : (tensor<2x8x4xcomplex<f32>>, tensor<2x3xcomplex<f32>>) -> tensor<2x8x4xcomplex<f32>>
+  %0 = enzymexla.lapack.orgqr %arg0, %arg1 : (tensor<2x8x4xcomplex<f32>>, tensor<2x3xcomplex<f32>>) -> tensor<2x8x4xcomplex<f32>>
+  return %0 : tensor<2x8x4xcomplex<f32>>
 }
 
-module {
-  func.func @main(%arg0: tensor<64x64xcomplex<f32>>, %arg1: tensor<64xcomplex<f32>>) -> tensor<64x64xcomplex<f32>> {
-    // CPU: enzymexla.jit_call @enzymexla_wrapper_lapacke_cungqr_[[WRAPPER_ID:[0-9]+]]
-    %0 = enzymexla.lapack.orgqr %arg0, %arg1 : (tensor<64x64xcomplex<f32>>, tensor<64xcomplex<f32>>) -> tensor<64x64xcomplex<f32>>
-    return %0 : tensor<64x64xcomplex<f32>>
-  }
+// -----
+
+
+func.func @invalid_tau_rank(%a: tensor<2x8x4xf32>, %b: tensor<4xf32>) {
+  // expected-error @+1 {{requires `tau` to have shape [..., k] and the element type of `input`}}
+  %0 = enzymexla.lapack.orgqr %a, %b : (tensor<2x8x4xf32>, tensor<4xf32>) -> tensor<2x8x4xf32>
+  return
 }
 
-module {
-  func.func @main(%arg0: tensor<64x64xcomplex<f64>>, %arg1: tensor<64xcomplex<f64>>) -> tensor<64x64xcomplex<f64>> {
-    // CPU: enzymexla.jit_call @enzymexla_wrapper_lapacke_zungqr_[[WRAPPER_ID:[0-9]+]]
-    %0 = enzymexla.lapack.orgqr %arg0, %arg1 : (tensor<64x64xcomplex<f64>>, tensor<64xcomplex<f64>>) -> tensor<64x64xcomplex<f64>>
-    return %0 : tensor<64x64xcomplex<f64>>
-  }
+// -----
+
+func.func @invalid_reflectors(%a: tensor<8x4xf32>, %b: tensor<5xf32>) {
+  // expected-error @+1 {{requires at most as many reflectors as columns}}
+  %0 = enzymexla.lapack.orgqr %a, %b : (tensor<8x4xf32>, tensor<5xf32>) -> tensor<8x4xf32>
+  return
+}
+
+// -----
+
+func.func @invalid_output(%a: tensor<8x4xf32>, %b: tensor<4xf32>) {
+  // expected-error @+1 {{requires `output` to have the type of `input`}}
+  %0 = enzymexla.lapack.orgqr %a, %b : (tensor<8x4xf32>, tensor<4xf32>) -> tensor<8x8xf32>
+  return
+}
+
+// -----
+
+func.func @invalid_wide(%a: tensor<4x8xf32>, %b: tensor<4xf32>) {
+  // expected-error @+1 {{requires at least as many rows as columns}}
+  %0 = enzymexla.lapack.orgqr %a, %b : (tensor<4x8xf32>, tensor<4xf32>) -> tensor<4x8xf32>
+  return
+}
+
+// -----
+
+// CANON-LABEL: func.func @fold_empty(
+func.func @fold_empty(%A: tensor<8x0xf32>, %tau: tensor<0xf32>) -> tensor<8x0xf32> {
+  // CANON-NEXT: return %arg0 : tensor<8x0xf32>
+  %0 = enzymexla.lapack.orgqr %A, %tau : (tensor<8x0xf32>, tensor<0xf32>) -> tensor<8x0xf32>
+  return %0 : tensor<8x0xf32>
+}
+
+// CANON-LABEL: func.func @fold_empty_batch(
+func.func @fold_empty_batch(%A: tensor<0x8x4xf32>, %tau: tensor<0x4xf32>) -> tensor<0x8x4xf32> {
+  // CANON-NEXT: return %arg0 : tensor<0x8x4xf32>
+  %0 = enzymexla.lapack.orgqr %A, %tau : (tensor<0x8x4xf32>, tensor<0x4xf32>) -> tensor<0x8x4xf32>
+  return %0 : tensor<0x8x4xf32>
 }

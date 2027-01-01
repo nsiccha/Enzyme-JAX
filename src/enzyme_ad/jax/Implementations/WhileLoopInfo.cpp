@@ -665,7 +665,7 @@ void hoistStartIndicesOutsideLoop(OpTy op, OpBuilder &builder,
                                   WhileLoopInfo &whileLoopInfo) {
   newStartIndices.resize(op.getStartIndices().size());
 
-  DenseMap<Value, SmallVector<Operation *>> hoistMap;
+  llvm::MapVector<Value, SmallVector<Operation *>> hoistMap;
   SmallVector<int64_t> needToHoist;
   auto &invariance = whileLoopInfo.getInvariance();
   for (size_t i = 0; i < op.getStartIndices().size(); i++) {
@@ -1380,7 +1380,7 @@ WhileLoopInfo::computeBounds(Operation *op) {
   return std::nullopt;
 }
 
-void hoistChainOfOps(DenseMap<Value, SmallVector<Operation *>> &hoistMap,
+void hoistChainOfOps(llvm::MapVector<Value, SmallVector<Operation *>> &hoistMap,
                      OpBuilder &builder, stablehlo::WhileOp whileOp,
                      WhileLoopInfo &info,
                      DenseMap<Value, Value> &hoistedValues) {
