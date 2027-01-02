@@ -111,18 +111,15 @@ func.func @main_zero(%seed: tensor<0x2xui64>) -> (tensor<0x2xui64>, tensor<0x3xu
 // CHECK-NEXT:    %[[ZO:.*]] = stablehlo.constant dense<0> : tensor<0x3xui64>
 // CHECK-NEXT:    return %[[ZS]], %[[ZO]] : tensor<0x2xui64>, tensor<0x3xui64>
 
+// Dogfood retains shape-derived batch loops (enzymexla.preserve_loop), so
+// small batches keep one loop body instead of unrolling per lane.
 // UNROLL-LABEL: func.func @main_small(%arg0: tensor<4x2xui64>) -> (tensor<4x2xui64>, tensor<4x3xui64>)
-// UNROLL-NOT:     stablehlo.while
-// UNROLL:         stablehlo.slice %arg0 [0:1, 0:2]
+// UNROLL:         stablehlo.while
+// UNROLL-SAME:    enzymexla.preserve_loop
+// UNROLL:         stablehlo.dynamic_slice %arg0, %iterArg, %{{.*}}, sizes = [1, 2]
 // UNROLL:         stablehlo.rng_bit_generator %{{.*}}, algorithm = DEFAULT : (tensor<2xui64>) -> (tensor<2xui64>, tensor<3xui64>)
-// UNROLL:         stablehlo.slice %arg0 [1:2, 0:2]
-// UNROLL:         stablehlo.rng_bit_generator %{{.*}}, algorithm = DEFAULT : (tensor<2xui64>) -> (tensor<2xui64>, tensor<3xui64>)
-// UNROLL:         stablehlo.slice %arg0 [2:3, 0:2]
-// UNROLL:         stablehlo.rng_bit_generator %{{.*}}, algorithm = DEFAULT : (tensor<2xui64>) -> (tensor<2xui64>, tensor<3xui64>)
-// UNROLL:         stablehlo.slice %arg0 [3:4, 0:2]
-// UNROLL:         stablehlo.rng_bit_generator %{{.*}}, algorithm = DEFAULT : (tensor<2xui64>) -> (tensor<2xui64>, tensor<3xui64>)
-// UNROLL:         stablehlo.concatenate {{.*}}, dim = 0 : (tensor<1x2xui64>, tensor<1x2xui64>, tensor<1x2xui64>, tensor<1x2xui64>) -> tensor<4x2xui64>
-// UNROLL:         stablehlo.concatenate {{.*}}, dim = 0 : (tensor<1x3xui64>, tensor<1x3xui64>, tensor<1x3xui64>, tensor<1x3xui64>) -> tensor<4x3xui64>
+// UNROLL-NOT:     stablehlo.rng_bit_generator
+// UNROLL:         return
 
 // UNROLL-LABEL: func.func @main_const() -> (tensor<10x2xui64>, tensor<10x3xui64>, tensor<10xf64>)
 // UNROLL-NEXT:    %[[C:.*]] = stablehlo.constant dense<[1, 2]> : tensor<2xui64>
